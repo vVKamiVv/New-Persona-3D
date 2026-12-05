@@ -6,8 +6,8 @@ and [Zakuro](https://github.com/fearkov/zakuro) does the rest: the 3DS system, g
 submodules tracking forks ([vVKamiVv/zakuro](https://github.com/vVKamiVv/zakuro),
 [vVKamiVv/3dsrecomp](https://github.com/vVKamiVv/3dsrecomp), branch `persona-q`) with fixes found with these games.
 
-> **Work in progress.** There is no release or launcher yet. Both games run from the title screen into their story,
-> but labyrinths, battles and saving have not been tested. See [Status](#status).
+> **Work in progress.** There is no release or launcher yet. Both games play from a new game through their first
+> labyrinth, battles, saving and loading, tested in short runs. See [Status](#status).
 
 **No game data is in this repository.** You need your own decrypted dump of the game (`.3ds` or `.cia`). There are no
 game files, keys or code generated from the game here: the code is generated on your computer from your own copy.
@@ -18,12 +18,12 @@ game files, keys or code generated from the game here: the code is generated on 
 |---|---|---|
 | Boot, title, new game | Runs | Runs |
 | Name entry (touch keyboard) | Runs | Runs |
-| Story scenes | Run into the first labyrinth | Run into the first movie world |
-| Labyrinths, battles | Not tested yet | Not tested yet |
-| Saving and loading | Not tested yet | Not tested yet |
+| Story scenes and movies | Run | Run |
+| Labyrinths: walking, map | Runs | Runs |
+| Battles | Run | Run |
+| Town: shop, menus, items | Runs | Runs |
+| Saving and loading | Runs | Runs |
 | Recompiled code | 99.8 % of instructions | 99.9 % of instructions |
-
-Details and timings: [docs/bring-up.md](docs/bring-up.md). Why it is built this way: [docs/feasibility.md](docs/feasibility.md).
 
 ## Building
 

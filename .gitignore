@@ -7,7 +7,6 @@
 !external/*
 !README.md
 !LICENSE
-!docs/**
 !tools/**
 !.github/**
 
