@@ -1,11 +1,12 @@
 """Find the values a game keeps by frames: run the same moment at 30 and at 60 updates a second and compare.
 
-    python -I tools/pace_diff.py <session dir> <game file> <step> <refreshes> [<input>] [--watch N]
+    python -I tools/pace_diff.py <session dir> <game file> <step> <refreshes> [<input>] [--watch N] [--every N]
     python -I tools/pace_diff.py --check
 
 Loads <step>'s state of a play_step.py session twice, once as the game runs (an update every other refresh) and once
 with Zakuro's ZAKURO_DOUBLE_VBLANK (an update every refresh), presses <input> (ZAKURO_INPUT, frames relative to the
-step's end; press at 0 so both runs start together) in both, and dumps the memory the game uses every 2 refreshes.
+step's end; press at 0 so both runs start together) in both, and dumps the memory the game uses every 2 refreshes
+(--every N: every N, for long runs; each dump is ~19 MiB).
 
 Both runs start from the same moment, so a value the game keeps by frames goes through at 60 what it goes through at
 30 in half the time: its value at 60 at time t is its value at 30 at 2t. That covers counters, animations and moves
@@ -146,12 +147,22 @@ def check() -> None:
     v60 = np.stack([counter60.astype(np.uint32), step60.view(np.uint32), clock.view(np.uint32), noise60.astype(np.uint32)], axis=1)
     found = [f["address"] for f in frame_kept(v30, v60, np.arange(4, dtype=np.uint64) * 4)]
     assert found == ["0x00000000", "0x00000004"], found
-    print("check passed: counter and step found, clock and noise left out")
+    # a counter at 0x10 read then written each update, a matrix entry at 0x20 set then added to in the same update
+    line = "watch frame {}: 0x{:08X} 4 {} by pc 0x{:08X} lr 0x0 thread 1"
+    report = []
+    for refresh in (1, 2, 3):
+        report += [line.format(refresh, 0x10, "read 0x1", 0x1004), line.format(refresh, 0x10, "0x1 -> 0x2", 0x1008),
+                   line.format(refresh, 0x20, "0x1 -> 0x2", 0x2004), line.format(refresh, 0x20, "read 0x2", 0x2008),
+                   line.format(refresh, 0x20, "0x2 -> 0x3", 0x200C)]
+    _, updates = parse_watch(report, [0x1000, 0x2000])
+    assert updates["0x00000010"] == [3, 3] and updates["0x00000020"] == [0, 6], dict(updates)
+    print("check passed: counter and step found, clock and noise left out, a counter is a root, a rebuilt value isn't")
 
 
 def watch(session, game, step, end, script, found, folder, starts) -> dict:
     """the instructions writing each found value in the 60 run, from the interpreter, and per value how many of its
-    writes came from a function that read it since its last write (a value updated from itself: a root)"""
+    writes came from a function that read the value it had from an earlier update (a value updated from itself: a
+    root). A value rebuilt each update in place (set, then added to) reads only this update's value: not a root"""
     report = []
     batches = [found[at:at + WATCH_BATCH] for at in range(0, len(found), WATCH_BATCH)]
     while batches:
@@ -171,9 +182,16 @@ def watch(session, game, step, end, script, found, folder, starts) -> dict:
             report += lines
     for leftover in folder.glob("zakuro-*"):
         leftover.unlink()
+    return parse_watch(report, starts)
+
+
+def parse_watch(report: list[str], starts: list[int]) -> tuple[dict, dict]:
+    """per value the instructions writing it, and how many of its writes were updates from itself, of all"""
     writers = defaultdict(Counter)
-    # per value: the functions that read it since its last write, and its writes (from such a function, all)
+    # per value: the functions that read it while it held an earlier update's value, the refresh of its last write,
+    # and its writes (from such a function, all)
     readers = defaultdict(set)
+    written = {}
     updates = defaultdict(lambda: [0, 0])
     for line in report:
         # watch frame F: 0xADDR LEN 0xOLD -> 0xNEW by pc 0xPC lr 0xLR thread T
@@ -183,14 +201,17 @@ def watch(session, game, step, end, script, found, folder, starts) -> dict:
             continue
         at = words.index("pc")
         address, pc = f"0x{int(words[3], 16) & ~3:08X}", int(words[at + 1], 16)
-        function = function_of(starts, pc)
+        function, refresh = function_of(starts, pc), int(words[2].rstrip(":"))
         if words[5] == "read":
-            readers[address].add(function)
+            # at 60 Hz the game updates once a refresh
+            if written.get(address, -1) < refresh:
+                readers[address].add(function)
             continue
         writers[address][f"pc {words[at + 1]} lr {words[at + 3]}"] += 1
         updates[address][0] += function in readers[address]
         updates[address][1] += 1
         readers[address].clear()
+        written[address] = refresh
     return writers, updates
 
 
@@ -211,11 +232,13 @@ def main() -> None:
     if "--check" in sys.argv:
         check()
         return
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    shown = 0
-    if "--watch" in sys.argv:
-        shown = int(sys.argv[sys.argv.index("--watch") + 1])
-        args.remove(str(shown))
+    options, args, words = {"--watch": 0, "--every": 2}, [], iter(sys.argv[1:])
+    for word in words:
+        if word in options:
+            options[word] = int(next(words))
+        else:
+            args.append(word)
+    shown, every = options["--watch"], options["--every"]
     if len(args) < 4:
         sys.exit(__doc__)
     session, game, step, refreshes = Path(args[0]), Path(args[1]), int(args[2]), int(args[3])
@@ -225,7 +248,8 @@ def main() -> None:
     folder = session / "pace"
     ranges = used_ranges(session, game, step, start, folder)
     print(f"{sum(n for _, n in ranges) >> 20} MiB in use: " + ", ".join(f"{a:#010x}+{n >> 20}M" for a, n in ranges))
-    dumps = list(range(start + 2, start + refreshes + 1, 2))
+    # the test pairs sample k at 60 with sample 2k + 1 at 30, which holds for any spacing
+    dumps = list(range(start + every, start + refreshes + 1, every))
     runs = {"30": folder / "30", "60": folder / "60"}
     for name, extra in (("30", {}), ("60", {"ZAKURO_DOUBLE_VBLANK": "1"})):
         run(session, game, step, dumps[-1], dict(extra, ZAKURO_INPUT=script), dumps, ranges, runs[name])
