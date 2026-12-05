@@ -1,0 +1,22 @@
+# Allow-list: the game dumps, generated C, builds and reference clones share this folder.
+# A new file stays untracked until it is allowed here.
+*
+!*/
+!.gitignore
+!README.md
+!LICENSE
+!docs/**
+!tools/**
+!.github/**
+
+# never, even inside allowed folders
+*.3ds
+*.cia
+*.cxi
+*.app
+*.dll
+*.so
+*.ppm
+*.wav
+build/
+research/
