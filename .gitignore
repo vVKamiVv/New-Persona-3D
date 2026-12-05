@@ -20,4 +20,5 @@
 *.ppm
 *.wav
 build/
+__pycache__/
 research/
