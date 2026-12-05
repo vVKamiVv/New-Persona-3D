@@ -40,8 +40,9 @@ BLOCK = 1 << 20
 SCALED = 0.3
 # samples a value must change in at 30, so one-off changes don't count
 STEADY = 3
-# values watched per run, the runner lists up to 200 writes a frame and most of these change every update
+# values watched per run, and the accesses a frame the runner lists before it stops listing
 WATCH_BATCH = 150
+WATCH_SHOWN = 20000
 
 
 def run(session: Path, game: Path, step: int, end: int, extra: dict, dumps: list[int], ranges, folder: Path) -> str:
@@ -102,7 +103,13 @@ def frame_kept(v30: np.ndarray, v60: np.ndarray, where: np.ndarray) -> list[dict
     with np.errstate(invalid="ignore", over="ignore"):
         magnitude = np.abs(both.view(np.float32).astype(np.float64))
     floaty = (np.isfinite(magnitude) & ((magnitude == 0) | ((magnitude > 1e-6) & (magnitude < 1e7)))).all(axis=0)
-    pointer = (((both >= 0x00100000) & (both < 0x00700000)) | ((both >= 0x08000000) & (both < 0x10000000))).any(axis=0)
+    # pointers into the game's data, its heap, the linear heap (GPU command lists, buffers) and VRAM
+    pointer = (
+        ((both >= 0x00100000) & (both < 0x00700000))
+        | ((both >= 0x08000000) & (both < 0x10000000))
+        | ((both >= 0x14000000) & (both < 0x1C000000))
+        | ((both >= 0x1F000000) & (both < 0x1F600000))
+    ).any(axis=0)
 
     def numbers(words):
         with np.errstate(invalid="ignore", over="ignore"):
@@ -142,33 +149,49 @@ def check() -> None:
     print("check passed: counter and step found, clock and noise left out")
 
 
-def watch(session, game, step, end, script, found, folder) -> dict:
-    """the instructions writing each found value in the 60 run, from the interpreter"""
+def watch(session, game, step, end, script, found, folder, starts) -> dict:
+    """the instructions writing each found value in the 60 run, from the interpreter, and per value how many of its
+    writes came from a function that read it since its last write (a value updated from itself: a root)"""
     report = []
     batches = [found[at:at + WATCH_BATCH] for at in range(0, len(found), WATCH_BATCH)]
     while batches:
         batch = batches.pop()
         ranges = ";".join(f"{f['address'][2:]},4" for f in batch)
-        extra = {"ZAKURO_DOUBLE_VBLANK": "1", "ZAKURO_WATCH": ranges, "ZAKURO_INPUT": script}
+        extra = {"ZAKURO_DOUBLE_VBLANK": "1", "ZAKURO_WATCH": ranges, "ZAKURO_WATCH_READS": "1",
+                 "ZAKURO_WATCH_SHOWN": str(WATCH_SHOWN), "ZAKURO_INPUT": script}
         lines = run(session, game, step, end, extra, [end], [(0x00100000, 4)], folder).splitlines()
-        if not any("more writes not shown" in line for line in lines):
+        if not any("more accesses not shown" in line for line in lines):
             report += lines
         elif len(batch) > 1:
-            # values written several times an update filled a frame's list: watch them in halves
+            # values used many times an update filled a frame's list: watch them in halves
             batches += [batch[: len(batch) // 2], batch[len(batch) // 2 :]]
         else:
-            # one value written more than the runner lists a frame: the writes it lists still name its writers
+            # one value used more than the runner lists a frame: the accesses it lists still name its writers
             batch[0]["hot"] = True
             report += lines
     for leftover in folder.glob("zakuro-*"):
         leftover.unlink()
     writers = defaultdict(Counter)
+    # per value: the functions that read it since its last write, and its writes (from such a function, all)
+    readers = defaultdict(set)
+    updates = defaultdict(lambda: [0, 0])
     for line in report:
         # watch frame F: 0xADDR LEN 0xOLD -> 0xNEW by pc 0xPC lr 0xLR thread T
+        # watch frame F: 0xADDR LEN read 0xVALUE by pc 0xPC lr 0xLR thread T
         words = line.split()
-        if line.startswith("watch frame") and len(words) > 12 and words[9] == "pc":
-            writers[f"0x{int(words[3], 16) & ~3:08X}"][f"pc {words[10]} lr {words[12]}"] += 1
-    return writers
+        if not line.startswith("watch frame") or "pc" not in words:
+            continue
+        at = words.index("pc")
+        address, pc = f"0x{int(words[3], 16) & ~3:08X}", int(words[at + 1], 16)
+        function = function_of(starts, pc)
+        if words[5] == "read":
+            readers[address].add(function)
+            continue
+        writers[address][f"pc {words[at + 1]} lr {words[at + 3]}"] += 1
+        updates[address][0] += function in readers[address]
+        updates[address][1] += 1
+        readers[address].clear()
+    return writers, updates
 
 
 def function_starts(game: Path) -> list[int]:
@@ -225,24 +248,28 @@ def main() -> None:
         print(f"{f['address']} {f['view']} changed {f['changes']:>3} times, moved {f['path30']} at 30 and "
               f"{f['path60']} at 60, {f['first']} -> {f['last']}")
     if shown:
-        writers = watch(session, game, step, dumps[-1], script, found[:shown], folder)
-        # the code behind them: each writing instruction with the values it writes, most values first
-        by_writer = defaultdict(list)
+        starts = function_starts(game)
+        writers, updates = watch(session, game, step, dumps[-1], script, found[:shown], folder, starts)
+        # roots: values most of whose writes come from a function that read them first, by that function
+        roots, derived = defaultdict(list), Counter()
         for f in found[:shown]:
             f["writers"] = dict(writers.get(f["address"], {}))
+            from_itself, writes = updates.get(f["address"], (0, 0))
+            f["root"] = writes > 0 and from_itself * 2 >= writes
             for writer in f["writers"]:
-                by_writer[writer.split(" lr ")[0]].append(f)
-            if not f["writers"]:
-                by_writer["no writes seen"].append(f)
-        starts = function_starts(game)
-        functions = {function_of(starts, int(w.split()[1], 16)) for w in by_writer if w.startswith("pc")}
-        print(f"{len(by_writer)} instructions in {len(functions)} functions write the {min(shown, len(found))} values watched:")
-        for writer, values in sorted(by_writer.items(), key=lambda item: -len(item[1])):
-            place = f" in {function_of(starts, int(writer.split()[1], 16))}" if starts and writer.startswith("pc") else ""
-            callers = Counter(w.split(" lr ")[1] for f in values for w in f["writers"] if w.startswith(writer + " "))
-            example = values[0]
-            print(f"{writer}{place}: {len(values)} values, e.g. {example['address']} {example['view']} "
-                  f"{example['first']} -> {example['last']}; called from " + ", ".join(lr for lr, _ in callers.most_common(3)))
+                function = function_of(starts, int(writer.split()[1], 16))
+                (roots[function].append((writer, f)) if f["root"] else derived.update([function]))
+        print(f"{sum(f['root'] for f in found[:shown])} of {min(shown, len(found))} values are roots, updated from "
+              f"themselves, in {len(roots)} functions (where patches go):")
+        for function, values in sorted(roots.items(), key=lambda item: -len(item[1])):
+            instructions = Counter(writer.split(" lr ")[0] for writer, _ in values)
+            callers = Counter(writer.split(" lr ")[1] for writer, _ in values)
+            examples = "; ".join(f"{f['address']} {f['view']} {f['first']} -> {f['last']}" for _, f in values[:2])
+            print(f"{function}: {len({f['address'] for _, f in values})} values by "
+                  f"{', '.join(pc.split()[1] for pc, _ in instructions.most_common(3))}, called from "
+                  f"{', '.join(lr for lr, _ in callers.most_common(2))}; e.g. {examples}")
+        print(f"the other values are recomputed from those, written in {len(derived)} functions, most by: "
+              + ", ".join(f"{function} ({count})" for function, count in derived.most_common(6)))
     (session / "pace_diff.json").write_text(json.dumps(found, indent=1))
 
 
