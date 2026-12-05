@@ -3,6 +3,8 @@
 *
 !*/
 !.gitignore
+!.gitmodules
+!external/*
 !README.md
 !LICENSE
 !docs/**

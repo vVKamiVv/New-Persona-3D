@@ -1,0 +1,8 @@
+[submodule "external/zakuro"]
+	path = external/zakuro
+	url = https://github.com/vVKamiVv/zakuro.git
+	branch = persona-q
+[submodule "external/3dsrecomp"]
+	path = external/3dsrecomp
+	url = https://github.com/vVKamiVv/3dsrecomp.git
+	branch = persona-q
