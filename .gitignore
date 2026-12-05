@@ -8,6 +8,7 @@
 !README.md
 !LICENSE
 !tools/**
+!overrides/**
 !.github/**
 
 # never, even inside allowed folders
