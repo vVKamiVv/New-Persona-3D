@@ -4,8 +4,14 @@
 #include <string.h>
 #include "overrides.h"
 
-/* is Zakuro running the game at 60 Hz */
+/* does Zakuro signal vblanks twice a refresh (ZAKURO_DOUBLE_VBLANK) */
+int pace_doubled(void);
+
+/* is the game updating at 60 Hz: vblanks doubled and not held at 30 Hz by pace_hold */
 int pace_sixty(void);
+
+/* holds the game at 30 Hz updates (on) or lets it update every refresh again (off) */
+void pace_hold(int on);
 
 /* updates per 30 Hz frame: 2 at 60 Hz, else 1 */
 static inline int pace_steps(void) { return pace_sixty() ? 2 : 1; }
