@@ -4,7 +4,10 @@
 #include <stdlib.h>
 #include "pace.h"
 
-int pace_sixty(void) {
+/* the game updates at 30 Hz for now though vblanks come twice as often (battles, frame.c) */
+static int held;
+
+int pace_doubled(void) {
     static int on = -1;
     if (on < 0) {
         const char *value = getenv("ZAKURO_DOUBLE_VBLANK");
@@ -12,3 +15,7 @@ int pace_sixty(void) {
     }
     return on;
 }
+
+int pace_sixty(void) { return pace_doubled() && !held; }
+
+void pace_hold(int on) { held = on; }
