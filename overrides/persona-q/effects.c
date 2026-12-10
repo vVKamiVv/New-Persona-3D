@@ -29,3 +29,22 @@ RECOMP_OVERRIDE(0x0039F340) {
         RETURN_TO(ctx->r[14]);
     TAIL_CALL(RECOMP_ORIGINAL(0x0039F340));
 }
+
+/* The screen quake, run once an update from 0x001092A4 (their only caller): 0x0010E874 counts it, [0x005895A0 + 4]
+   up to the length at [0x00613EA8] (0: no end), and while it lasts sets the shake on (0x00119908: byte [0x005895C0]
+   to 1, strength at +4..+0xC); at the length it ends it (0x0033809C, which puts the offset back). 0x0010D624 then
+   moves the camera offset by a random step (0x005895D4, handed on by 0x0012AE6C), or puts it back once the shake is
+   off. Both count in updates, so on the updates a 30 Hz game doesn't have they sit out: the offset stays, and the
+   quake lasts as long and moves as often as at 30 Hz. (0x001C06C8 can also set the shake on, with its own count;
+   not seen running yet.) */
+RECOMP_OVERRIDE(0x0010E874) {
+    if (pace_extra(ctx))
+        RETURN_TO(ctx->r[14]);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0010E874));
+}
+
+RECOMP_OVERRIDE(0x0010D624) {
+    if (pace_extra(ctx))
+        RETURN_TO(ctx->r[14]);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0010D624));
+}

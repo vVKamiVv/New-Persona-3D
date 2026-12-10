@@ -15,7 +15,7 @@ xychart-beta
 |---|---|
 | Labyrinth walking | Runs at 60 at the right speed; small effects left |
 | Doors and stairs | Held at 30 |
-| Battles | Held at 30 for now. In testing at 60 (Rush and command battles): actions, the command menu, the target camera, camera, damage numbers, banners (BOOST too), hit effects, fades and the HP gauge keep the right timing, and no button press is missed; a battle ends at most 3 refreshes (of about 2200) early |
+| Battles | Held at 30 for now. In testing at 60 (Rush and command battles): actions, the command menu, the target camera, camera, damage numbers, banners (BOOST too), hit effects, the screen shake, fades and the HP gauge keep the right timing, and no button press is missed; a battle ends at most 3 refreshes (of about 2200) early |
 | Story scenes | Held at 30 |
 | Town and menus | Not checked yet |
 | 60 FPS option | Not made yet |
