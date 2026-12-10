@@ -1,5 +1,25 @@
 # Persona Q and Persona Q2 for PC
 
+**True 60 FPS progress (approximate).** 60 real updates a second at the game's normal speed, with no frame
+interpolation. Not in builds yet: the game still runs at 30 FPS.
+
+```mermaid
+xychart-beta
+    title "Persona Q at true 60 FPS (% done, approx.)"
+    x-axis ["Labyrinth walking", "Doors and stairs", "Battles", "Story scenes", "Town and menus", "60 FPS option"]
+    y-axis "% done" 0 --> 100
+    bar [95, 0, 40, 0, 0, 0]
+```
+
+| Area | State |
+|---|---|
+| Labyrinth walking | Runs at 60 at the right speed; small effects left |
+| Doors and stairs | Held at 30 |
+| Battles | Held at 30 for now. In testing at 60: the camera is done and timing is within about 7 % |
+| Story scenes | Held at 30 |
+| Town and menus | Not checked yet |
+| 60 FPS option | Not made yet |
+
 *Persona Q: Shadow of the Labyrinth* and *Persona Q2: New Cinema Labyrinth* (Nintendo 3DS, US) running natively on
 PC. The game's code is recompiled to native code on your computer by [3dsrecomp](https://github.com/fearkov/3dsrecomp),
 and [Zakuro](https://github.com/fearkov/zakuro) does the rest: the 3DS system, graphics, sound and input. Both are
