@@ -272,29 +272,34 @@ RECOMP_OVERRIDE(0x001B3240) {
    runs the gauges (0x00432238, counted in updates), then the phase +0x134 of its block: the handler (table
    0x004F8FD8, function at +4) returns 1 when the phase is over, and the next one +0x136 starts (0x002D4FD0, which
    runs the action's script at once); it gives back 1 when the battle is over (phase 0x1D), and adds one to +0x2F4.
-   The block is [0x004FA228]. Phases are counted in updates (phase 10 is over in its first), so on the updates a
-   30 Hz game doesn't have, the phases that run on their own are left out and move on at the 30 Hz moment: those of
-   a turn in Rush, 9 (waits for the opening camera), 10, 11 (the actions), 28, 12, 13, 23, 18, 14. The others run
-   every update: 8 is the command menu (0x002043A4), which reads the buttons and draws; left out, it would miss a
-   press made on those updates. Before its phase it also stops a Rush (flag 0x800 of +0x12C) on a press of
-   0x200 or 2 (pad 0's presses, [0x006146A0 + 0x24]): with such a press it runs whole even on those updates, so
-   the press isn't lost (the phase then moves one update early, once). Fades from the extra update are put back
-   here, before the timelines read them. */
+   The block is [0x004FA228]. Phases wait on things counted in updates (phase 10 is over in its first, the opening
+   ones on the opening camera and messages), so on the updates a 30 Hz game doesn't have the state machine sits out
+   and every phase moves on at a 30 Hz moment. The buttons are only read on those moments in a battle (0x001037B8
+   below), so the command menu (phase 8) misses no press. Fades from the extra update are put back here, before
+   the timelines read them. */
 RECOMP_OVERRIDE(0x00247288) {
-    static const uint32_t own = 1u << 9 | 1u << 10 | 1u << 11 | 1u << 12 | 1u << 13 | 1u << 14 | 1u << 18 |
-                                1u << 23 | 1u << 28;
     uint32_t battle = mem_read32(ctx, 0x004FA228);
-    if (!pace_extra(ctx)) {
-        put_back_fades(ctx, battle, update_count(ctx));
-    } else {
-        int16_t phase = (int16_t)mem_read16(ctx, battle + 0x134);
-        int stop = (mem_read32(ctx, battle + 0x12C) & 0x800) && (mem_read32(ctx, 0x006146A0 + 0x24) & 0x202);
-        if (phase >= 0 && phase < 32 && (own >> phase & 1) && !stop) {
-            ctx->r[0] = 0;
-            RETURN_TO(ctx->r[14]);
-        }
+    if (pace_extra(ctx)) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
     }
+    put_back_fades(ctx, battle, update_count(ctx));
     TAIL_CALL(RECOMP_ORIGINAL(0x00247288));
+}
+
+/* 0x001037B8 reads the buttons once an update (pad 0 at 0x006146A0): held +0x28, newly pressed +0x24 (held now and not
+   at the last read, kept at +0x38), the same with key repeat +0x2C (repeat counts +0x160 by update), released +0x30.
+   In a battle ([0x004FA228] set) on the updates a 30 Hz game doesn't have it sits out and leaves no press, repeat or
+   release: a button pressed then shows as pressed at the next read, as on a 30 Hz game, so menus that move at
+   the 30 Hz moments miss nothing and repeat at the 30 Hz pace. */
+RECOMP_OVERRIDE(0x001037B8) {
+    if (pace_extra(ctx) && mem_read32(ctx, 0x004FA228)) {
+        mem_write32(ctx, 0x006146A0 + 0x24, 0);
+        mem_write32(ctx, 0x006146A0 + 0x2C, 0);
+        mem_write32(ctx, 0x006146A0 + 0x30, 0);
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x001037B8));
 }
 
 /* 0x003D4C94 draws a party member's panel in battle (r0 the panel; from its draw callback 0x00412F2C, queued once an
@@ -411,4 +416,18 @@ RECOMP_OVERRIDE(0x003529E4) {
         mem_write16(ctx, block + 0x120, (uint16_t)(angle - 4));
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x003529E4));
+}
+
+/* 0x00255318 (task "enemy target camera", block [r0 + 0x38]) swings the battle camera to the picked target: when
+   the target +0x44 changes it starts over (+2 and +0x90 to 0), then eases the eye from +0x20 to +8 by the count +4
+   and the point looked at from +0x2C to +0x14 by the count +2, over 8 updates (0x002DAE24), adding one to each up to 8
+   (with byte +0x90 at 1 the count +4 goes back down to 0 instead), and hands the camera on (0x002E8D50), which
+   keeps it. On the updates a 30 Hz game doesn't have the task sits out: the camera stays, and the swing takes its
+   8 30 Hz updates. */
+RECOMP_OVERRIDE(0x00255318) {
+    if (pace_extra(ctx)) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x00255318));
 }
