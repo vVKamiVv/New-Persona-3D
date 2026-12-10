@@ -9,6 +9,7 @@
    all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
    they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
    30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth update every refresh. */
+#include <stdlib.h>
 #include "pace.h"
 
 /* the party in the labyrinth (0x001B7B8C, the state halfword at [+0x38] of its task): 4 while the player walks and
@@ -55,7 +56,13 @@ RECOMP_OVERRIDE(0x001025D8) {
         uint32_t graphics = mem_read32(ctx, 0x00589250);
         if (interval == UINT32_MAX)
             interval = mem_read32(ctx, graphics + 0xC68);
-        int held = held_scene(ctx);
+        /* PQ_HOLD=0 (testing) holds nothing, to measure what still runs fast */
+        static int holds = -1;
+        if (holds < 0) {
+            const char *value = getenv("PQ_HOLD");
+            holds = !(value && !strcmp(value, "0"));
+        }
+        int held = holds && held_scene(ctx);
         pace_hold(held);
         mem_write32(ctx, graphics + 0xC68, held ? interval * 2 + 1 : interval);
     }
