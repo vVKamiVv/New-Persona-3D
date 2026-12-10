@@ -296,3 +296,119 @@ RECOMP_OVERRIDE(0x00247288) {
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x00247288));
 }
+
+/* 0x003D4C94 draws a party member's panel in battle (r0 the panel; from its draw callback 0x00412F2C, queued once an
+   update by BTL_CALC_PANEL 0x003529E4). With a BOOST banner on (byte +0x10 of the character's slot: 21 slots of 20
+   bytes from [0x004FE4F0] + 0xD0, by character id, started by 0x003F28D8) the draw also moves it a step: the count
+   +0 (int16) goes up one; while the count was under 5 its alpha +4 (byte) rises 0x33 and its scale +8 is 1; once
+   the new count is over 17 the alpha falls 0x1E, the scale grows 0.1 and the float at +0xC 11; at 25 the banner
+   ends. On the updates a 30 Hz game doesn't have, every slot with a banner on is set up before the first panel is
+   drawn: the count goes one back (the draw then takes the step of count - 1 and none ends), that step is taken off
+   and half the step a 30 Hz game takes next is put on. At the next panel draw (the next update, or later when the
+   panels were hidden meanwhile) the slot is put back first, if it still holds what that left. */
+static struct boost {
+    uint32_t scale, offset;
+    int16_t count;
+    uint8_t alpha, written, drawn, saved;
+} boosts[21];
+static uint32_t boost_update = UINT32_MAX;
+
+RECOMP_OVERRIDE(0x003D4C94) {
+    uint32_t panels = mem_read32(ctx, 0x004FE4F0), update = update_count(ctx);
+    if (panels && boost_update != update) {
+        boost_update = update;
+        int extra = pace_extra(ctx);
+        for (unsigned i = 0; i < sizeof boosts / sizeof boosts[0]; i++) {
+            uint32_t slot = panels + 0xD0 + 20 * i;
+            struct boost *boost = &boosts[i];
+            int16_t count = (int16_t)mem_read16(ctx, slot);
+            if (boost->saved) {
+                /* as the extra update left it, drawn or not: not started over or moved since */
+                uint8_t now = mem_read8(ctx, slot + 4);
+                if (mem_read8(ctx, slot + 0x10) && ((count == boost->count && now == boost->drawn) ||
+                                                    (count == boost->count - 1 && now == boost->written))) {
+                    mem_write16(ctx, slot, (uint16_t)boost->count);
+                    mem_write8(ctx, slot + 4, boost->alpha);
+                    mem_write32(ctx, slot + 8, boost->scale);
+                    mem_write32(ctx, slot + 0xC, boost->offset);
+                    count = boost->count;
+                }
+                boost->saved = 0;
+            }
+            if (!extra)
+                continue;
+            if (!mem_read8(ctx, slot + 0x10) || count < 0 || count > 24)
+                continue;
+            uint8_t alpha = mem_read8(ctx, slot + 4);
+            float scale = pace_readf(ctx, slot + 8), offset = pace_readf(ctx, slot + 0xC);
+            *boost = (struct boost){mem_read32(ctx, slot + 8), mem_read32(ctx, slot + 0xC), count, alpha, 0, 0, 1};
+            if (count <= 5)  // the draw's fade-in step (count - 1 under 5), taken off
+                alpha = (uint8_t)(alpha - 0x33);
+            if (count < 5)   // half of the 30 Hz step
+                alpha = (uint8_t)(alpha + 0x33 / 2);
+            if (count > 17) {  // the draw's fade-out step (new count over 17), taken off
+                alpha = (uint8_t)(alpha + 0x1E);
+                scale -= 0.1f;
+                offset -= 11.0f;
+            }
+            if (count >= 17) {  // half of the 30 Hz step (its new count c + 1 over 17)
+                alpha = (uint8_t)(alpha - 0x1E / 2);
+                scale += 0.05f;
+                offset += 5.5f;
+            }
+            boost->written = alpha;
+            boost->drawn = (uint8_t)(alpha + (count <= 5 ? 0x33 : 0) - (count > 17 ? 0x1E : 0));
+            mem_write16(ctx, slot, (uint16_t)(count - 1));
+            mem_write8(ctx, slot + 4, alpha);
+            pace_writef(ctx, slot + 8, scale);
+            pace_writef(ctx, slot + 0xC, offset);
+        }
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x003D4C94));
+}
+
+/* 0x003529E4 (BTL_CALC_PANEL, a task per party member, block [r0 + 0x38]) eases the HP gauge to a new value: in
+   state +0x11E 2 an angle +0x120 (int16) goes 7 an update to 180, the gauge shown +0x122 is pulled toward the value
+   +0x114 by (cos(angle) + 1) / 2 and a blink +0x124 is that times 31; at 180, or once the gauge reaches the value,
+   the gauge is set and the state and angle go to 0. On the updates a 30 Hz game doesn't have, the angle is put 4
+   back so the step lands on the in-between angle (never 180; the gauge moves most of a step, as the pull is
+   applied to it in place), and on the next update state, angle, gauge and blink are put back first (also when it
+   ended there), so the 30 Hz steps go on unchanged. */
+static struct gauge {
+    uint32_t block, update;
+    int16_t angle, shown, value;
+    uint8_t blink;
+} gauges[8];
+
+RECOMP_OVERRIDE(0x003529E4) {
+    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38), update = update_count(ctx);
+    if (!block)
+        TAIL_CALL(RECOMP_ORIGINAL(0x003529E4));
+    int16_t state = (int16_t)mem_read16(ctx, block + 0x11E), angle = (int16_t)mem_read16(ctx, block + 0x120);
+    struct gauge *free = NULL;
+    for (unsigned i = 0; i < sizeof gauges / sizeof gauges[0]; i++) {
+        struct gauge *gauge = &gauges[i];
+        if (gauge->block == block) {
+            /* the extra update left the angle as it found it plus 3: not touched since */
+            int16_t value = (int16_t)mem_read16(ctx, block + 0x114), shown = (int16_t)mem_read16(ctx, block + 0x122);
+            int left = state == 2 && angle == gauge->angle + 3 && shown > value;
+            int ended = state == 0 && angle == 0 && shown == value;
+            /* and the value not set anew meanwhile (a heal or an HP set without easing writes it and the gauge) */
+            if (!pace_extra(ctx) && gauge->update + 1 == update && value == gauge->value && (left || ended)) {
+                mem_write16(ctx, block + 0x11E, 2);
+                mem_write16(ctx, block + 0x120, (uint16_t)gauge->angle);
+                mem_write16(ctx, block + 0x122, (uint16_t)gauge->shown);
+                mem_write8(ctx, block + 0x124, gauge->blink);
+            }
+            gauge->block = 0;
+        }
+        if ((!gauge->block || update - gauge->update > 1u) && !free)  // a task gone since is stale
+            free = gauge;
+    }
+    if (pace_extra(ctx) && state == 2 && angle >= 0 && angle + 3 < 180 && free) {
+        *free = (struct gauge){block, update, angle, (int16_t)mem_read16(ctx, block + 0x122),
+                               (int16_t)mem_read16(ctx, block + 0x114), mem_read8(ctx, block + 0x124)};
+        mem_write16(ctx, block + 0x120, (uint16_t)(angle - 4));
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x003529E4));
+}
