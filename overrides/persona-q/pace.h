@@ -13,6 +13,9 @@ int pace_sixty(void);
 /* holds the game at 30 Hz updates (on) or lets it update every refresh again (off) */
 void pace_hold(int on);
 
+/* set while a story event runs (a task named evt*, frame.c) */
+extern int pace_event;
+
 /* updates per 30 Hz frame: 2 at 60 Hz, else 1 */
 static inline int pace_steps(void) { return pace_sixty() ? 2 : 1; }
 
