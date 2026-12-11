@@ -289,11 +289,11 @@ RECOMP_OVERRIDE(0x00247288) {
 
 /* 0x001037B8 reads the buttons once an update (pad 0 at 0x006146A0): held +0x28, newly pressed +0x24 (held now and not
    at the last read, kept at +0x38), the same with key repeat +0x2C (repeat counts +0x160 by update), released +0x30.
-   In a battle ([0x004FA228] set) on the updates a 30 Hz game doesn't have it sits out and leaves no press, repeat or
-   release: a button pressed then shows as pressed at the next read, as on a 30 Hz game, so menus that move at
-   the 30 Hz moments miss nothing and repeat at the 30 Hz pace. */
+   In a battle ([0x004FA228] set) or a story event (pace_event), on the updates a 30 Hz game doesn't have it sits
+   out and leaves no press, repeat or release: a button pressed then shows as pressed at the next read, as on a
+   30 Hz game, so menus that move at the 30 Hz moments miss nothing and repeat at the 30 Hz pace. */
 RECOMP_OVERRIDE(0x001037B8) {
-    if (pace_extra(ctx) && mem_read32(ctx, 0x004FA228)) {
+    if (pace_extra(ctx) && (mem_read32(ctx, 0x004FA228) || pace_event)) {
         mem_write32(ctx, 0x006146A0 + 0x24, 0);
         mem_write32(ctx, 0x006146A0 + 0x2C, 0);
         mem_write32(ctx, 0x006146A0 + 0x30, 0);

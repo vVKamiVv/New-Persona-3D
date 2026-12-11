@@ -5,10 +5,11 @@
    set once at start (1: two vblanks an update, 30 Hz). With vblanks doubled (ZAKURO_DOUBLE_VBLANK) that is an
    update a refresh.
 
-   Battles, story events and scene changes count waits, motions, camera moves and their menus in updates
+   Battles and scene changes count waits, motions, camera moves and their menus in updates
    all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
    they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
-   30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth update every refresh. */
+   30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c) and story events
+   there (events.c) update every refresh. */
 #include <stdlib.h>
 #include "pace.h"
 
@@ -33,29 +34,37 @@ static int through_door(Context *ctx) {
     return walker && mem_read8(ctx, walker + 4) == 7;
 }
 
+int pace_event;
+
 /* the task list (0x00102208 runs it each update): first at [0x0058A368 + 0x18], next at +0x3C, name at +0 */
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
-    int held = 0, battle = 0, swirl = 0, door = through_door(ctx);
+    int held = 0, battle = 0, swirl = 0, door = through_door(ctx), event = 0, manager = 0, labyrinth = 0;
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
         for (int i = 0; i < 18; i++)
             name[i] = (char)mem_read8(ctx, task + i);
         name[18] = 0;
-        /* the encounter swirl (shdEncountFade), then BATTLE_MAIN_PROC, BTL_SCRIPT_EVENT, btl player motion, ...
-           and the results (BTL_RESULT_PROCESS); story events (evtMain, evtField, evtScene, evtKeyWindow, ...);
-           leaving a labyrinth (dungeon_exit) and the scene changes after it (gsManager, there from a battle's
-           or event's start to its end and while a place loads, never while the party walks) */
+        /* held: the encounter swirl (shdEncountFade), then BATTLE_MAIN_PROC, BTL_SCRIPT_EVENT, btl player motion,
+           ... and the results (BTL_RESULT_PROCESS); leaving a labyrinth (dungeon_exit). Held but in a labyrinth:
+           story events (evtMain, evtField, evtScene, evtKeyWindow, ...) and the scene changes (gsManager, there
+           from a battle's or event's start to its end and while a place loads, never while the party walks) */
         battle |= !strncmp(name, "BATTLE", 6);
+        event |= !strncmp(name, "evt", 3);
+        labyrinth |= !strcmp(name, "dungeon main");
         swirl |= !strncmp(name, "shdEnc", 6);
         if (!strncmp(name, "shdEnc", 6) || !strncmp(name, "BATTLE", 6) || !strncmp(name, "BTL_", 4) ||
-            !strncmp(name, "btl", 3) || !strncmp(name, "evt", 3) || !strcmp(name, "dungeon_exit") ||
-            !strcmp(name, "gsManager"))
+            !strncmp(name, "btl", 3) || !strcmp(name, "dungeon_exit"))
             held = 1;
+        manager |= !strcmp(name, "gsManager");
         if (!door && ((!strcmp(name, "player model proc") && party_busy(ctx, task)) ||
                       (!strcmp(name, "dungeon main") && walker_in_door(ctx, task))))
             held = 1;
     }
+    pace_event = event;
+    /* a story event in a labyrinth runs at 60 (events.c), with its scene manager; the town (its field is an event,
+       evtField) is held */
+    held |= (event && !labyrinth) || (manager && !(event && labyrinth));
     /* testing: a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it */
     return hold_battles || swirl || !battle ? held : 0;
 }
@@ -72,7 +81,7 @@ RECOMP_OVERRIDE(0x001025D8) {
             const char *value = getenv("PQ_HOLD");
             holds = !value ? 1 : !strcmp(value, "0") ? 0 : !strcmp(value, "battle") ? 2 : 1;
         }
-        int held = holds && held_scene(ctx, holds == 1);
+        int held = held_scene(ctx, holds == 1) && holds; /* run even unheld: it sets pace_event */
         pace_hold(held);
         mem_write32(ctx, graphics + 0xC68, held ? interval * 2 + 1 : interval);
     }

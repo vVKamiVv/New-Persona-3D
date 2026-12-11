@@ -1,0 +1,272 @@
+/* Story events and messages at the 30 Hz pace. */
+#include "pace.h"
+
+/* push the registers a function's prologue pushes (lowest register first), as push {...} does */
+static void push_words(Context *ctx, const uint32_t *words, int count) {
+    ctx->r[13] -= 4u * (uint32_t)count;
+    for (int i = 0; i < count; i++)
+        mem_write32(ctx, ctx->r[13] + 4u * (uint32_t)i, words[i]);
+}
+
+/* vpush {d8, ...}: s16 on up */
+static void push_vfp(Context *ctx, int first, int count) {
+    uint32_t words[8];
+    for (int i = 0; i < count; i++)
+        memcpy(&words[i], &ctx->vfp[first + i], 4);
+    push_words(ctx, words, count);
+}
+
+/* Messages (task "CalcMsgMng"): copies a flag (0x0011AA28), steps each message window (list at [0x005FDC74 + 0xC],
+   next +4, window +0xC, by 0x00115E48), then queues their draw (0x00119320). A window's step lays out a message's
+   text when it starts or turns a page (0x00132F34), counts how long a page is up and its auto wait, and has its
+   layout (the function at [[window + 0x1B8] + 8], data [[window + 0x1B8] + 0x14] of [[window + 0x1B8] + 4] bytes)
+   count its age and queue its own draw; the draw (0x00141AEC) counts down the window's waits and ages each glyph
+   (+2) of its texts (at +0x14, +0x20 and +0x48: lines from +0x30, next +0x2C; glyphs from +0x20, next +0x28),
+   which is how text types. All count updates. On the updates a 30 Hz game doesn't have all of it runs, so the
+   windows draw, but first each window's counts, layout and texts are saved; at the next update each is put back,
+   the 30 Hz game's state shown a refresh early, unless its state bits or a link changed (a message or page laid
+   out meanwhile: that one then starts a refresh early). */
+#define SAVED_WORDS 0x8000
+#define SAVED_SPANS 2048
+#define SAVED_WINDOWS 64
+static struct span {
+    uint32_t address, size, start;
+} spans[SAVED_SPANS];
+static struct group {
+    int first, end; /* its spans; the first is the window (but for group 0) */
+} groups[SAVED_WINDOWS];
+static uint32_t words[SAVED_WORDS], saved_update;
+static int span_count, word_count, group_count, saved_full;
+
+static void save_span(Context *ctx, uint32_t address, uint32_t size) {
+    if (!address || saved_full)
+        return;
+    if (span_count >= SAVED_SPANS || word_count + size / 4 > SAVED_WORDS) {
+        saved_full = 1; /* too much to keep: nothing is put back */
+        return;
+    }
+    spans[span_count++] = (struct span){address, size, (uint32_t)word_count};
+    for (uint32_t i = 0; i < size / 4; i++)
+        words[word_count++] = mem_read32(ctx, address + 4 * i);
+}
+
+static void save_text(Context *ctx, uint32_t container) {
+    if (!container)
+        return;
+    save_span(ctx, container, 0x58);
+    uint32_t line = mem_read32(ctx, container + 0x30);
+    for (int lines = 0; line && lines < 32; lines++, line = mem_read32(ctx, line + 0x2C)) {
+        save_span(ctx, line, 0x58);
+        uint32_t glyph = mem_read32(ctx, line + 0x20);
+        for (int glyphs = 0; glyph && glyphs < 256; glyphs++, glyph = mem_read32(ctx, glyph + 0x28))
+            save_span(ctx, glyph, 0x34);
+    }
+}
+
+static uint32_t saved_word(const struct span *span, uint32_t offset) { return words[span->start + offset / 4]; }
+
+/* a word that points into the game's code, data or heap: counts and floats never look like one */
+static int pointer_like(uint32_t word) {
+    return (word >= 0x00100000 && word < 0x00700000) || (word >= 0x08000000 && word < 0x10000000);
+}
+
+/* the window itself also holds flags and ids that change in between: only its counts go back, the wait before a
+   page's text shows (+0x31, counted down by the draw), how long the page has been up (+0x34) and the wait before
+   it turns by itself (+0x3A) */
+static void put_back_window(Context *ctx, const struct span *window) {
+    mem_write8(ctx, window->address + 0x31, (uint8_t)(saved_word(window, 0x30) >> 8));
+    mem_write32(ctx, window->address + 0x34, saved_word(window, 0x34));
+    mem_write16(ctx, window->address + 0x3A, (uint16_t)(saved_word(window, 0x38) >> 16));
+}
+
+/* a window still in the list (closed ones leave it, their memory as it was) */
+static int window_linked(Context *ctx, uint32_t window) {
+    uint32_t node = mem_read32(ctx, 0x005FDC74 + 0xC);
+    for (int nodes = 0; node && nodes < SAVED_WINDOWS; nodes++, node = mem_read32(ctx, node + 4))
+        if (mem_read32(ctx, node + 0xC) == window)
+            return 1;
+    return 0;
+}
+
+/* nothing closed the window, laid out a page or a message in it in between: it is still listed, and its first word
+   (state bits) and every pointer in what was saved are unchanged */
+static int window_unchanged(Context *ctx, const struct group *group) {
+    if (group->first == 0)
+        return 1; /* the messages' own counts (0x005FDC74 + 4: draws) */
+    const struct span *window = &spans[group->first];
+    if (!window_linked(ctx, window->address))
+        return 0;
+    if (mem_read32(ctx, window->address) != saved_word(window, 0))
+        return 0;
+    for (int i = group->first; i < group->end; i++)
+        for (uint32_t w = 0; w < spans[i].size / 4; w++) {
+            uint32_t was = words[spans[i].start + w], now = mem_read32(ctx, spans[i].address + 4 * w);
+            if (was != now && (pointer_like(was) || pointer_like(now)))
+                return 0;
+        }
+    return 1;
+}
+
+static uint32_t message_update(Context *ctx) { return mem_read32(ctx, mem_read32(ctx, 0x005271C0) + 4); }
+
+RECOMP_OVERRIDE(0x0010DBB0) {
+    uint32_t update = message_update(ctx);
+    /* only onto the very next update: a snapshot older than that is dropped */
+    if (!saved_full && update == saved_update + 1) {
+        for (int g = 0; g < group_count; g++) {
+            if (!window_unchanged(ctx, &groups[g]))
+                continue;
+            for (int i = groups[g].first; i < groups[g].end; i++) {
+                if (i == groups[g].first && g) {
+                    put_back_window(ctx, &spans[i]);
+                    continue;
+                }
+                for (uint32_t w = 0; w < spans[i].size / 4; w++)
+                    mem_write32(ctx, spans[i].address + 4 * w, words[spans[i].start + w]);
+            }
+        }
+    }
+    span_count = word_count = group_count = saved_full = 0;
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x0010DBB0));
+    saved_update = update;
+    groups[0] = (struct group){0, 0};
+    save_span(ctx, 0x005FDC74 + 4, 8);
+    groups[0].end = span_count;
+    group_count = 1;
+    uint32_t node = mem_read32(ctx, 0x005FDC74 + 0xC);
+    for (; node && group_count < SAVED_WINDOWS && !saved_full; node = mem_read32(ctx, node + 4)) {
+        uint32_t window = mem_read32(ctx, node + 0xC);
+        if (!window)
+            continue;
+        struct group *group = &groups[group_count];
+        group->first = span_count;
+        save_span(ctx, window, 0x1C8);
+        uint32_t layout = mem_read32(ctx, window + 0x1B8);
+        if (layout) {
+            uint32_t size = mem_read32(ctx, layout + 4);
+            if (size > 0x1000)
+                saved_full = 1; /* not one we know: nothing is put back */
+            else
+                save_span(ctx, mem_read32(ctx, layout + 0x14), size & ~3u);
+        }
+        save_text(ctx, mem_read32(ctx, window + 0x14));
+        save_text(ctx, mem_read32(ctx, window + 0x20));
+        save_text(ctx, mem_read32(ctx, window + 0x48));
+        group->end = span_count;
+        group_count++;
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x0010DBB0));
+}
+
+/* The screen behind an event (task "evtCaptureFilter", block [r0 + 0x38], state +0): it captures the screen, then
+   steps a countdown (+0x40, one an update) and its filter (0x00416D08), and from 0x00271404 queues its draw when
+   bit 1 of +4 is set. On the updates a 30 Hz game doesn't have only the draw runs (entered where the time
+   0x00178CF0 gave is stored to +0x3C, so it stores what is there). */
+RECOMP_OVERRIDE(0x002712B8) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x002712B8));
+    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38);
+    const uint32_t words[] = {ctx->r[4], ctx->r[14]}; /* push {r4, lr} */
+    push_words(ctx, words, 2);
+    push_vfp(ctx, 16, 2); /* vpush {d8} */
+    ctx->r[13] -= 8;      /* sub sp, sp, #8 */
+    ctx->r[4] = block;
+    pace_sets(ctx, 16, pace_readf(ctx, block + 0x3C));
+    return pace_jump(ctx, 0x00271404);
+}
+
+/* The bottom screen's buttons in an event (task "evtKeyWindow", block [r0 + 0x38], state +4): it opens, takes
+   touches (0x002377C8), counts its switches (+0x24) and fades out (+0x38, one an update), and from 0x001FA988
+   queues its draw when bit 1 of +8 is set. On the updates a 30 Hz game doesn't have only the draw runs (a touch
+   lasting a single refresh would be missed then; one lasts longer). */
+RECOMP_OVERRIDE(0x001FA3E8) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001FA3E8));
+    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38);
+    const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[14]}; /* push {r4, r5, r6, lr} */
+    push_words(ctx, words, 4);
+    push_vfp(ctx, 16, 8); /* vpush {d8, d9, d10, d11} */
+    ctx->r[4] = block;
+    ctx->r[5] = 3;
+    ctx->r[6] = 5;
+    return pace_jump(ctx, 0x001FA988);
+}
+
+/* Portraits (task "bustup", 0x0010D2B4 calls this): steps them (0x00123994, counting their fades and moves in
+   updates), then queues their two draws (from 0x00118B34). On the updates a 30 Hz game doesn't have only the draws
+   run. */
+RECOMP_OVERRIDE(0x00118B2C) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x00118B2C));
+    const uint32_t words[] = {ctx->r[4], ctx->r[14]}; /* push {r4, lr} */
+    push_words(ctx, words, 2);
+    return pace_jump(ctx, 0x00118B34);
+}
+
+/* An event's own tasks: evtLock (0x001AD4F8) and evtMain (0x001AD87C) start, run and end it, evtField (0x001B5720)
+   and evtScene (0x001B5E6C) set up its scene and wait on it, and gsManager (0x0021AAE4) changes scenes; they count
+   their waits in updates (the black before an event's scene opens ran 18 refreshes short at 60), so on the updates
+   a 30 Hz game doesn't have they sit out (giving back 0, as when they carry on), but for evtMain's and evtField's
+   draws. */
+RECOMP_OVERRIDE(0x001AD4F8) {
+    if (pace_extra(ctx)) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x001AD4F8));
+}
+
+/* evtMain ends every update queueing its two draws (from 0x001ADDF8): only those run */
+RECOMP_OVERRIDE(0x001AD87C) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001AD87C));
+    uint32_t task = ctx->r[0];
+    const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[14]}; /* push {r4, r5, lr} */
+    push_words(ctx, words, 3);
+    ctx->r[13] -= 0x10C; /* sub sp, sp, #0x10c */
+    ctx->r[4] = mem_read32(ctx, task + 0x38);
+    ctx->r[5] = task;
+    return pace_jump(ctx, 0x001ADDF8);
+}
+
+/* evtField ends every update queueing its draw when bit 4 of +4 is set (from 0x001B5D34): only that runs */
+RECOMP_OVERRIDE(0x001B5720) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001B5720));
+    uint32_t task = ctx->r[0];
+    /* push {r4, r5, r6, r7, r8, sb, lr} */
+    const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[8], ctx->r[9], ctx->r[14]};
+    push_words(ctx, words, 7);
+    ctx->r[13] -= 0x4C; /* sub sp, sp, #0x4c */
+    ctx->r[4] = mem_read32(ctx, task + 0x38);
+    ctx->r[8] = task;
+    return pace_jump(ctx, 0x001B5D34);
+}
+
+RECOMP_OVERRIDE(0x001B5E6C) {
+    if (pace_extra(ctx)) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x001B5E6C));
+}
+
+RECOMP_OVERRIDE(0x0021AAE4) {
+    if (pace_extra(ctx)) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x0021AAE4));
+}
+
+/* Freeing a labyrinth's parts as an event starts (task "dungeon parts free", 0x002360F8): a part a step, its step
+   (+0 of [r0 + 0x38]) counting up an update at a time; the event's scene opens when it is done (12 refreshes early
+   at 60 without this). It draws nothing: on the updates a 30 Hz game doesn't have it sits out. */
+RECOMP_OVERRIDE(0x002360F8) {
+    if (pace_extra(ctx)) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x002360F8));
+}
