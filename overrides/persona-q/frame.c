@@ -5,7 +5,7 @@
    set once at start (1: two vblanks an update, 30 Hz). With vblanks doubled (ZAKURO_DOUBLE_VBLANK) that is an
    update a refresh.
 
-   Battles, story events, doors and scene changes count waits, motions, camera moves and their menus in updates
+   Battles, story events and scene changes count waits, motions, camera moves and their menus in updates
    all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
    they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
    30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth update every refresh. */
@@ -13,7 +13,7 @@
 #include "pace.h"
 
 /* the party in the labyrinth (0x001B7B8C, the state halfword at [+0x38] of its task): 4 while the player walks and
-   turns, others for doors and the like, which count updates and play motions at 0.5 frames an update */
+   turns, others for doors and the like (paced in walk.c), held otherwise */
 static int party_busy(Context *ctx, uint32_t task) {
     uint32_t party = mem_read32(ctx, task + 0x38);
     return party && mem_read16(ctx, party) != 4;
@@ -27,10 +27,16 @@ static int walker_in_door(Context *ctx, uint32_t task) {
     return walker && mem_read8(ctx, walker + 2) == 0x2B;
 }
 
+/* the walker's mode (byte +4 of [0x004FF928]) is 7 through a door or down stairs: paced in walk.c, so not held */
+static int through_door(Context *ctx) {
+    uint32_t walker = mem_read32(ctx, 0x004FF928);
+    return walker && mem_read8(ctx, walker + 4) == 7;
+}
+
 /* the task list (0x00102208 runs it each update): first at [0x0058A368 + 0x18], next at +0x3C, name at +0 */
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
-    int held = 0, battle = 0, swirl = 0;
+    int held = 0, battle = 0, swirl = 0, door = through_door(ctx);
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
         for (int i = 0; i < 18; i++)
@@ -46,8 +52,8 @@ static int held_scene(Context *ctx, int hold_battles) {
             !strncmp(name, "btl", 3) || !strncmp(name, "evt", 3) || !strcmp(name, "dungeon_exit") ||
             !strcmp(name, "gsManager"))
             held = 1;
-        if ((!strcmp(name, "player model proc") && party_busy(ctx, task)) ||
-            (!strcmp(name, "dungeon main") && walker_in_door(ctx, task)))
+        if (!door && ((!strcmp(name, "player model proc") && party_busy(ctx, task)) ||
+                      (!strcmp(name, "dungeon main") && walker_in_door(ctx, task))))
             held = 1;
     }
     /* testing: a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it */

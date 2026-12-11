@@ -75,3 +75,60 @@ RECOMP_OVERRIDE(0x001D78B4) {
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x001D78B4));
 }
+
+/* Going through a door: the walker's mode (byte +4, set by 0x00305188, which zeroes +8..+0x10) is 7, whose update
+   0x001B180C (table 0x004FF7D0, run from 0x0044BEC8) counts updates at +0x10 and, at its end, sets the party's state
+   to 6 (0x00363564). It counts in updates, so on the updates a 30 Hz game doesn't have it sits out. */
+RECOMP_OVERRIDE(0x001B180C) {
+    if (pace_extra(ctx)) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x001B180C));
+}
+
+/* the party's state 5 walks the walker ([0x004FF928]) 10 units an update along its facing once +8 has counted past
+   30: x and z from the signed bytes at 0x00500E68 + 2 * (facing angle +0x32C / 90) (0x002FACC8), added by
+   0x001A5AFC to +0x3C8 and +0x3D0 */
+static struct {
+    uint32_t walker, update, x, z, wrote_x, wrote_z;
+} walked;
+
+static uint32_t walk_update(Context *ctx) { return mem_read32(ctx, mem_read32(ctx, 0x005271C0) + 4); }
+
+/* The party in a labyrinth (task "player model proc", block [r0 + 0x38], state halfword +0): loads and plays the
+   members' motions and, through a door, waits (state 5 counts +8 to 31), walks (state 5 after) and ends (6, 7, 3,
+   then 4). It only works its states, all in updates, so on the updates a 30 Hz game doesn't have it sits out; the
+   walk in state 5 instead goes half its step then, and that half is put back at the next call (whatever the state
+   is by then, unless the position changed since), so the party moves every refresh and is where it is at 30 Hz on
+   each 30 Hz update. */
+RECOMP_OVERRIDE(0x001B7B8C) {
+    uint32_t update = walk_update(ctx);
+    if (walked.walker) {
+        if (update != walked.update && mem_read32(ctx, walked.walker + 0x3C8) == walked.wrote_x &&
+            mem_read32(ctx, walked.walker + 0x3D0) == walked.wrote_z) {
+            mem_write32(ctx, walked.walker + 0x3C8, walked.x);
+            mem_write32(ctx, walked.walker + 0x3D0, walked.z);
+        }
+        walked.walker = 0;
+    }
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001B7B8C));
+    uint32_t party = mem_read32(ctx, ctx->r[0] + 0x38);
+    uint32_t walker = mem_read32(ctx, 0x004FF928);
+    if (walker && party && (int16_t)mem_read16(ctx, party) == 5 && (int16_t)mem_read16(ctx, party + 8) > 30) {
+        int32_t quarter = (int32_t)mem_read32(ctx, walker + 0x32C) / 90;
+        uint32_t row = 0x00500E68 + (uint32_t)(int16_t)quarter * 2;
+        float x = (float)(int8_t)mem_read8(ctx, row), z = (float)(int8_t)mem_read8(ctx, row + 1);
+        walked.walker = walker;
+        walked.update = update;
+        walked.x = mem_read32(ctx, walker + 0x3C8);
+        walked.z = mem_read32(ctx, walker + 0x3D0);
+        pace_writef(ctx, walker + 0x3C8, pace_readf(ctx, walker + 0x3C8) + x * 5.0f);
+        pace_writef(ctx, walker + 0x3D0, pace_readf(ctx, walker + 0x3D0) + z * 5.0f);
+        walked.wrote_x = mem_read32(ctx, walker + 0x3C8);
+        walked.wrote_z = mem_read32(ctx, walker + 0x3D0);
+    }
+    ctx->r[0] = 0;
+    RETURN_TO(ctx->r[14]);
+}
