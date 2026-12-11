@@ -8,13 +8,13 @@ xychart-beta
     title "Persona Q at true 60 FPS (% done, approx.)"
     x-axis ["Labyrinth walking", "Doors and stairs", "Battles", "Story scenes", "Town and menus", "60 FPS option"]
     y-axis "% done" 0 --> 100
-    bar [95, 0, 80, 0, 0, 0]
+    bar [95, 95, 80, 0, 0, 0]
 ```
 
 | Area | State |
 |---|---|
 | Labyrinth walking | Runs at 60 at the right speed; small effects left |
-| Doors and stairs | Held at 30 |
+| Doors and stairs | Runs at 60 with the same timing as at 30: the wait, the walk through and the screen fade move every refresh |
 | Battles | Held at 30 for now. In testing at 60 (Rush and command battles): actions, the command menu, the target camera, camera, damage numbers, banners (BOOST too), hit effects, the screen shake, fades and the HP gauge keep the right timing, and no button press is missed; a battle ends at most 3 refreshes (of about 2200) early |
 | Story scenes | Held at 30 |
 | Town and menus | Not checked yet |

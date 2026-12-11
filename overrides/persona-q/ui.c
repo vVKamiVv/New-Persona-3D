@@ -41,3 +41,52 @@ RECOMP_OVERRIDE(0x0044D1F4) {
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x0044D1F4));
 }
+
+/* A screen fade (task "fadeCalc", block [r0 + 0x38]): state +4 is 1 (start out), 2 (count +0x10 up by one an update
+   to the length +0xC, then 3, held), 4 (start in) or 5 (count down to below 0, then 0, off); the on flag +0x14 is set
+   while it runs. Every update ends by queueing its draw (0x00115D40, from 0x00110768), which reads the block when the
+   frame is drawn and shades by count / length (type +8 picks the look).
+   On the updates a 30 Hz game doesn't have the count and state stay, and the fade draws half a step on: count and
+   length are doubled, plus or minus one, and put back at its next run, unless the game changed them since. */
+static struct fade {
+    uint32_t block, update;
+    int32_t count, length, wrote_count, wrote_length;
+} fades_saved[4];
+
+static uint32_t fade_update(Context *ctx) { return mem_read32(ctx, mem_read32(ctx, 0x005271C0) + 4); }
+
+RECOMP_OVERRIDE(0x001106C0) {
+    uint32_t task = ctx->r[0], block = mem_read32(ctx, task + 0x38), update = fade_update(ctx);
+    struct fade *slot = NULL;
+    for (int i = 0; i < 4; i++) {
+        struct fade *f = &fades_saved[i];
+        if (!f->block || f->block != block)
+            continue;
+        if (update != f->update && (int32_t)mem_read32(ctx, block + 0x10) == f->wrote_count &&
+            (int32_t)mem_read32(ctx, block + 0xC) == f->wrote_length) {
+            mem_write32(ctx, block + 0x10, (uint32_t)f->count);
+            mem_write32(ctx, block + 0xC, (uint32_t)f->length);
+        }
+        f->block = 0;
+    }
+    if (!block || !pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001106C0));
+    uint32_t state = mem_read32(ctx, block + 4);
+    int32_t count = (int32_t)mem_read32(ctx, block + 0x10), length = (int32_t)mem_read32(ctx, block + 0xC);
+    int32_t half = length > 0x3FFFFFFF ? 0  /* doubled below */
+                   : state == 2 && count >= 0 && count < length ? 1 : state == 5 && count > 0 && count <= length ? -1 : 0;
+    for (int i = 0; half && !slot && i < 4; i++)
+        if (!fades_saved[i].block)
+            slot = &fades_saved[i];
+    if (slot) {
+        *slot = (struct fade){block, update, count, length, count * 2 + half, length * 2};
+        mem_write32(ctx, block + 0x10, (uint32_t)slot->wrote_count);
+        mem_write32(ctx, block + 0xC, (uint32_t)slot->wrote_length);
+    }
+    /* the function's own push {r4, lr}, then its draw tail with r4 the task */
+    ctx->r[13] -= 8;
+    mem_write32(ctx, ctx->r[13], ctx->r[4]);
+    mem_write32(ctx, ctx->r[13] + 4, ctx->r[14]);
+    ctx->r[4] = task;
+    return pace_jump(ctx, 0x00110768);
+}
