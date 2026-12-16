@@ -210,14 +210,17 @@ RECOMP_OVERRIDE(0x0010DBB0) {
     TAIL_CALL(RECOMP_ORIGINAL(0x0010DBB0));
 }
 
+static void put_back_filter(Context *ctx, uint32_t block);
+
 /* The screen behind an event (task "evtCaptureFilter", block [r0 + 0x38], state +0): it captures the screen, then
    steps a countdown (+0x40, one an update) and its filter (0x00416D08), and from 0x00271404 queues its draw when
    bit 1 of +4 is set. On the updates a 30 Hz game doesn't have only the draw runs (entered where the time
    0x00178CF0 gave is stored to +0x3C, so it stores what is there). */
 RECOMP_OVERRIDE(0x002712B8) {
+    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38);
+    put_back_filter(ctx, block);
     if (!pace_extra(ctx))
         TAIL_CALL(RECOMP_ORIGINAL(0x002712B8));
-    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38);
     const uint32_t words[] = {ctx->r[4], ctx->r[14]}; /* push {r4, lr} */
     push_words(ctx, words, 2);
     push_vfp(ctx, 16, 2); /* vpush {d8} */
@@ -225,6 +228,52 @@ RECOMP_OVERRIDE(0x002712B8) {
     ctx->r[4] = block;
     pace_sets(ctx, 16, pace_readf(ctx, block + 0x3C));
     return pace_jump(ctx, 0x00271404);
+}
+
+/* Its filter's draw (0x003E324C, queued every update by 0x00377AEC, r1 the block): with bit 0x20 of +4 it counts
+   +0x10 up by one, draws at count / total (+0x14) and ends the fade once the count passes the total; the block is
+   then freed and the labyrinth goes on (at 60 the player got control back 34 refreshes early). On the updates a
+   30 Hz game doesn't have, count and total are doubled for the draw, so it draws half a step on (2c + 1 of 2n,
+   which never ends the fade). The draw hands over to the host on the way (it renders), so they are put back
+   before the next update reads them: in the task above (its only caller, through 0x00377AEC), which runs before
+   the draws, or at the next draw; only into the same block, with both values still as the draw left them. A draw
+   that restarts the fade (bits 0x300000) runs as is. One filter at a time (the task is a single one). */
+static struct {
+    uint32_t block, update;
+    int32_t count, total;
+} halved;
+
+/* the block the caller is about to use; a same-update call (the draw entered again) leaves it doubled */
+static void put_back_filter(Context *ctx, uint32_t block) {
+    uint32_t update = message_update(ctx);
+    if (!halved.block || update == halved.update)
+        return;
+    if (block == halved.block &&
+        mem_read32(ctx, block + 0x14) == (uint32_t)(2 * halved.total) &&
+        mem_read32(ctx, block + 0x10) == (uint32_t)(2 * halved.count + 1)) {
+        mem_write32(ctx, block + 0x14, (uint32_t)halved.total);
+        mem_write32(ctx, block + 0x10, (uint32_t)halved.count);
+    }
+    halved.block = 0;
+}
+
+RECOMP_OVERRIDE(0x003E324C) {
+    uint32_t block = ctx->r[1], flags = mem_read32(ctx, block + 4);
+    put_back_filter(ctx, block);
+    if (halved.block) /* entered again on the same update (the host stopped it at its start): already doubled */
+        TAIL_CALL(RECOMP_ORIGINAL(0x003E324C));
+    if (!pace_extra(ctx) || !(flags & 0x20) || (flags & 0x300000))
+        TAIL_CALL(RECOMP_ORIGINAL(0x003E324C));
+    int32_t count = (int32_t)mem_read32(ctx, block + 0x10), total = (int32_t)mem_read32(ctx, block + 0x14);
+    if (count < 0 || total <= 0 || count >= total || total > 0x10000)
+        TAIL_CALL(RECOMP_ORIGINAL(0x003E324C));
+    mem_write32(ctx, block + 0x10, (uint32_t)(2 * count));
+    mem_write32(ctx, block + 0x14, (uint32_t)(2 * total));
+    halved.block = block;
+    halved.update = message_update(ctx);
+    halved.count = count;
+    halved.total = total;
+    TAIL_CALL(RECOMP_ORIGINAL(0x003E324C));
 }
 
 /* The bottom screen's buttons in an event (task "evtKeyWindow", block [r0 + 0x38], state +4): it opens, takes
@@ -320,4 +369,68 @@ RECOMP_OVERRIDE(0x002360F8) {
         RETURN_TO(ctx->r[14]);
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x002360F8));
+}
+
+/* Characters on the field (task "fclBank", 0x00119498, steps them all through 0x00127E50: 10 characters 0x40 bytes
+   apart from [[0x00539A18] + 0x10] + 4, each with flags +0 (bit 0 in use), a state +8, a model slot +0xC and a
+   count +0x14). A fade in or out counts +0x14 an update and sets the model's alpha (0x00133600: byte +0x40 of
+   [0x00133618] + slot * 0x1B4), 25 a step over 10 updates. At 60 those fades ran in half the time (characters
+   leaving after an event's last line were gone 12 refreshes early, and the next message opened early). On the
+   updates a 30 Hz game doesn't have the step runs as usual, then each alpha it changed is set halfway back, and
+   each count it moved is put back before the next step, unless that character's flags or state changed (a fade
+   starting or ending stays). So fades move every refresh at the 30 Hz pace. Known left: the same count sets
+   position offsets (0x00329B08), which are not halved: a sliding character keeps the pace but steps at 30 Hz. */
+#define BANK_CHARACTERS 10
+static struct character {
+    uint32_t flags, state;
+    uint16_t count;
+} stepped[BANK_CHARACTERS];
+static uint32_t stepped_at, stepped_update; /* the first character, the extra update; 0: nothing to put back */
+
+static uint32_t first_character(Context *ctx) {
+    uint32_t bank = mem_read32(ctx, 0x00539A18), list = bank ? mem_read32(ctx, bank + 0x10) : 0;
+    return list ? list + 4 : 0;
+}
+
+static uint32_t character_alpha(Context *ctx, uint32_t character) {
+    return mem_read32(ctx, 0x00133618) + (uint32_t)(int16_t)mem_read16(ctx, character + 0xC) * 0x1B4u + 0x40;
+}
+
+RECOMP_OVERRIDE(0x00127E50) {
+    uint32_t first = first_character(ctx), update = message_update(ctx);
+    if (stepped_at && stepped_at == first && update == stepped_update + 1)
+        for (int i = 0; i < BANK_CHARACTERS; i++) {
+            uint32_t c = first + 0x40u * i;
+            if ((stepped[i].flags & 1) && mem_read32(ctx, c) == stepped[i].flags &&
+                mem_read32(ctx, c + 8) == stepped[i].state &&
+                mem_read16(ctx, c + 0x14) == (uint16_t)(stepped[i].count + 1))
+                mem_write16(ctx, c + 0x14, stepped[i].count);
+        }
+    stepped_at = 0;
+    if (!first || !pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x00127E50));
+    uint8_t alpha[BANK_CHARACTERS];
+    for (int i = 0; i < BANK_CHARACTERS; i++) {
+        uint32_t c = first + 0x40u * i;
+        stepped[i] = (struct character){mem_read32(ctx, c), mem_read32(ctx, c + 8), mem_read16(ctx, c + 0x14)};
+        alpha[i] = (stepped[i].flags & 1) ? mem_read8(ctx, character_alpha(ctx, c)) : 0;
+    }
+    stepped_at = first; /* armed first: the counts go back even if the host takes over inside */
+    stepped_update = update;
+    uint32_t back = RECOMP_ORIGINAL(0x00127E50)(ctx);
+    if (back == RECOMP_STOPPED)
+        return back; /* shortcut: the host took over inside; this refresh's alphas stay whole */
+    for (int i = 0; i < BANK_CHARACTERS; i++) {
+        uint32_t c = first + 0x40u * i;
+        if (!(stepped[i].flags & 1) || mem_read32(ctx, c) != stepped[i].flags ||
+            mem_read32(ctx, c + 8) != stepped[i].state) {
+            stepped[i].state = ~mem_read32(ctx, c + 8); /* changed: never put back */
+            continue;
+        }
+        uint32_t at = character_alpha(ctx, c);
+        uint8_t now = mem_read8(ctx, at);
+        if (now != alpha[i])
+            mem_write8(ctx, at, (uint8_t)((alpha[i] + now + 1) / 2));
+    }
+    return back;
 }
