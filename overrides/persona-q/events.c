@@ -116,6 +116,7 @@ static int pointer_like(uint32_t word) {
    page's text shows (+0x31, counted down by the draw), how long the page has been up (+0x34) and the wait before
    it turns by itself (+0x3A) */
 static void put_back_window(Context *ctx, const struct span *window) {
+    mem_write8(ctx, window->address, (uint8_t)saved_word(window, 0)); /* still typing (3) if it was: see below */
     mem_write8(ctx, window->address + 0x31, (uint8_t)(saved_word(window, 0x30) >> 8));
     mem_write32(ctx, window->address + 0x34, saved_word(window, 0x34));
     mem_write16(ctx, window->address + 0x3A, (uint16_t)(saved_word(window, 0x38) >> 16));
@@ -131,7 +132,7 @@ static int window_linked(Context *ctx, uint32_t window) {
 }
 
 /* nothing closed the window, laid out a page or a message in it in between: it is still listed, its first word
-   (state bits) is unchanged, walking its links again finds the same layout data and text nodes, and no pointer in
+   (state bits) is unchanged but for typing ending, walking its links again finds the same layout data and text nodes, and no pointer in
    the layout's data changed (that data is the layout's own; the other nodes' links are walked) */
 static int window_unchanged(Context *ctx, const struct group *group) {
     static struct span now[SAVED_SPANS];
@@ -140,7 +141,11 @@ static int window_unchanged(Context *ctx, const struct group *group) {
     const struct span *window = &spans[group->first];
     if (!window_linked(ctx, window->address))
         return 0;
-    if (mem_read32(ctx, window->address) != saved_word(window, 0))
+    /* the text's state (bits 0-2) goes from 3 (typing) to 4 (all shown) in the draw (0x00141BFC) once every glyph is
+       up: when that happened on the extra update it is put back too, so typing ends at the 30 Hz moment and a press
+       there shows the rest of the text instead of ending the message */
+    uint32_t state_was = saved_word(window, 0), state_is = mem_read32(ctx, window->address);
+    if (state_was != state_is && !((state_was ^ state_is) == 7 && (state_was & 7) == 3))
         return 0;
     int layout, count = list_window(ctx, window->address, now, SAVED_SPANS, &layout);
     if (count != group->end - group->first || layout != (group->layout < 0 ? -1 : group->layout - group->first))
