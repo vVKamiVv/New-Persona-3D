@@ -58,11 +58,18 @@ static uint32_t fade_update(Context *ctx) { return mem_read32(ctx, mem_read32(ct
 RECOMP_OVERRIDE(0x001106C0) {
     uint32_t task = ctx->r[0], block = mem_read32(ctx, task + 0x38), update = fade_update(ctx);
     struct fade *slot = NULL;
+    int stepped = 0; /* already half a step on this update */
     for (int i = 0; i < 4; i++) {
         struct fade *f = &fades_saved[i];
+        if (f->block && update - f->update > 1)
+            f->block = 0; /* its task ended before the next update */
         if (!f->block || f->block != block)
             continue;
-        if (update != f->update && (int32_t)mem_read32(ctx, block + 0x10) == f->wrote_count &&
+        if (update == f->update) {
+            stepped = 1;
+            continue;
+        }
+        if ((int32_t)mem_read32(ctx, block + 0x10) == f->wrote_count &&
             (int32_t)mem_read32(ctx, block + 0xC) == f->wrote_length) {
             mem_write32(ctx, block + 0x10, (uint32_t)f->count);
             mem_write32(ctx, block + 0xC, (uint32_t)f->length);
@@ -75,7 +82,7 @@ RECOMP_OVERRIDE(0x001106C0) {
     int32_t count = (int32_t)mem_read32(ctx, block + 0x10), length = (int32_t)mem_read32(ctx, block + 0xC);
     int32_t half = length > 0x3FFFFFFF ? 0  /* doubled below */
                    : state == 2 && count >= 0 && count < length ? 1 : state == 5 && count > 0 && count <= length ? -1 : 0;
-    for (int i = 0; half && !slot && i < 4; i++)
+    for (int i = 0; half && !stepped && !slot && i < 4; i++)
         if (!fades_saved[i].block)
             slot = &fades_saved[i];
     if (slot) {

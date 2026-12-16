@@ -104,8 +104,10 @@ static uint32_t walk_update(Context *ctx) { return mem_read32(ctx, mem_read32(ct
    each 30 Hz update. */
 RECOMP_OVERRIDE(0x001B7B8C) {
     uint32_t update = walk_update(ctx);
-    if (walked.walker) {
-        if (update != walked.update && mem_read32(ctx, walked.walker + 0x3C8) == walked.wrote_x &&
+    if (walked.walker && update != walked.update) {
+        /* only onto the next update and the same walker (the party may have left the labyrinth in between) */
+        if (update == walked.update + 1 && walked.walker == mem_read32(ctx, 0x004FF928) &&
+            mem_read32(ctx, walked.walker + 0x3C8) == walked.wrote_x &&
             mem_read32(ctx, walked.walker + 0x3D0) == walked.wrote_z) {
             mem_write32(ctx, walked.walker + 0x3C8, walked.x);
             mem_write32(ctx, walked.walker + 0x3D0, walked.z);
@@ -116,7 +118,8 @@ RECOMP_OVERRIDE(0x001B7B8C) {
         TAIL_CALL(RECOMP_ORIGINAL(0x001B7B8C));
     uint32_t party = mem_read32(ctx, ctx->r[0] + 0x38);
     uint32_t walker = mem_read32(ctx, 0x004FF928);
-    if (walker && party && (int16_t)mem_read16(ctx, party) == 5 && (int16_t)mem_read16(ctx, party + 8) > 30) {
+    if (!walked.walker && walker && party && (int16_t)mem_read16(ctx, party) == 5 &&
+        (int16_t)mem_read16(ctx, party + 8) > 30) {
         int32_t quarter = (int32_t)mem_read32(ctx, walker + 0x32C) / 90;
         uint32_t row = 0x00500E68 + (uint32_t)(int16_t)quarter * 2;
         float x = (float)(int8_t)mem_read8(ctx, row), z = (float)(int8_t)mem_read8(ctx, row + 1);

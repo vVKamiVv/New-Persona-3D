@@ -34,38 +34,80 @@ static struct span {
 } spans[SAVED_SPANS];
 static struct group {
     int first, end; /* its spans; the first is the window (but for group 0) */
+    int layout;     /* the span of its layout's data, or -1 */
 } groups[SAVED_WINDOWS];
 static uint32_t words[SAVED_WORDS], saved_update;
 static int span_count, word_count, group_count, saved_full;
 
-static void save_span(Context *ctx, uint32_t address, uint32_t size) {
-    if (!address || saved_full)
-        return;
-    if (span_count >= SAVED_SPANS || word_count + size / 4 > SAVED_WORDS) {
-        saved_full = 1; /* too much to keep: nothing is put back */
-        return;
-    }
-    spans[span_count++] = (struct span){address, size, (uint32_t)word_count};
-    for (uint32_t i = 0; i < size / 4; i++)
-        words[word_count++] = mem_read32(ctx, address + 4 * i);
+/* lists a span; 0 when the list is full */
+static int add_span(struct span *list, int *count, int max, uint32_t address, uint32_t size) {
+    if (!address)
+        return 1;
+    if (*count >= max)
+        return 0;
+    list[(*count)++] = (struct span){address, size, 0};
+    return 1;
 }
 
-static void save_text(Context *ctx, uint32_t container) {
+/* a text: its container, lines and glyphs, each a pool slot whose object starts 8 bytes in (0x0017CD6C), so
+   0x50 bytes of a 0x58 slot (cleared by 0x0017CBF4) and 0x2C of a 0x34 one (set by 0x00180AA8) */
+static int list_text(Context *ctx, uint32_t container, struct span *list, int *count, int max) {
     if (!container)
-        return;
-    save_span(ctx, container, 0x58);
+        return 1;
+    if (!add_span(list, count, max, container, 0x50))
+        return 0;
     uint32_t line = mem_read32(ctx, container + 0x30);
     for (int lines = 0; line && lines < 32; lines++, line = mem_read32(ctx, line + 0x2C)) {
-        save_span(ctx, line, 0x58);
+        if (!add_span(list, count, max, line, 0x50))
+            return 0;
         uint32_t glyph = mem_read32(ctx, line + 0x20);
         for (int glyphs = 0; glyph && glyphs < 256; glyphs++, glyph = mem_read32(ctx, glyph + 0x28))
-            save_span(ctx, glyph, 0x34);
+            if (!add_span(list, count, max, glyph, 0x2C))
+                return 0;
     }
+    return 1;
+}
+
+/* what a window's step changes, in order: the window, its layout's data, then its texts (at +0x14, +0x20, +0x48);
+   the number listed, or -1 when it doesn't fit or the layout isn't one we know. *layout gets the data's index. */
+static int list_window(Context *ctx, uint32_t window, struct span *list, int max, int *layout) {
+    int count = 0;
+    *layout = -1;
+    if (!add_span(list, &count, max, window, 0x1C8))
+        return -1;
+    uint32_t object = mem_read32(ctx, window + 0x1B8);
+    if (object) {
+        uint32_t size = mem_read32(ctx, object + 4), data = mem_read32(ctx, object + 0x14);
+        if (size > 0x1000)
+            return -1;
+        if (data) {
+            *layout = count;
+            if (!add_span(list, &count, max, data, size & ~3u))
+                return -1;
+        }
+    }
+    static const uint32_t texts[] = {0x14, 0x20, 0x48};
+    for (int t = 0; t < 3; t++)
+        if (!list_text(ctx, mem_read32(ctx, window + texts[t]), list, &count, max))
+            return -1;
+    return count;
+}
+
+/* reads the listed spans' words; 0 when there is no room left for them */
+static int save_spans(Context *ctx, int first, int end) {
+    for (int i = first; i < end; i++) {
+        if (word_count + spans[i].size / 4 > SAVED_WORDS)
+            return 0;
+        spans[i].start = (uint32_t)word_count;
+        for (uint32_t w = 0; w < spans[i].size / 4; w++)
+            words[word_count++] = mem_read32(ctx, spans[i].address + 4 * w);
+    }
+    return 1;
 }
 
 static uint32_t saved_word(const struct span *span, uint32_t offset) { return words[span->start + offset / 4]; }
 
-/* a word that points into the game's code, data or heap: counts and floats never look like one */
+/* a word that points into the game's code, data or heap */
 static int pointer_like(uint32_t word) {
     return (word >= 0x00100000 && word < 0x00700000) || (word >= 0x08000000 && word < 0x10000000);
 }
@@ -88,22 +130,32 @@ static int window_linked(Context *ctx, uint32_t window) {
     return 0;
 }
 
-/* nothing closed the window, laid out a page or a message in it in between: it is still listed, and its first word
-   (state bits) and every pointer in what was saved are unchanged */
+/* nothing closed the window, laid out a page or a message in it in between: it is still listed, its first word
+   (state bits) is unchanged, walking its links again finds the same layout data and text nodes, and no pointer in
+   the layout's data changed (that data is the layout's own; the other nodes' links are walked) */
 static int window_unchanged(Context *ctx, const struct group *group) {
+    static struct span now[SAVED_SPANS];
     if (group->first == 0)
-        return 1; /* the messages' own counts (0x005FDC74 + 4: draws) */
+        return 1; /* the messages' own count (0x005FDC74 + 4: draws) */
     const struct span *window = &spans[group->first];
     if (!window_linked(ctx, window->address))
         return 0;
     if (mem_read32(ctx, window->address) != saved_word(window, 0))
         return 0;
-    for (int i = group->first; i < group->end; i++)
-        for (uint32_t w = 0; w < spans[i].size / 4; w++) {
-            uint32_t was = words[spans[i].start + w], now = mem_read32(ctx, spans[i].address + 4 * w);
-            if (was != now && (pointer_like(was) || pointer_like(now)))
+    int layout, count = list_window(ctx, window->address, now, SAVED_SPANS, &layout);
+    if (count != group->end - group->first || layout != (group->layout < 0 ? -1 : group->layout - group->first))
+        return 0;
+    for (int i = 0; i < count; i++)
+        if (now[i].address != spans[group->first + i].address || now[i].size != spans[group->first + i].size)
+            return 0;
+    if (group->layout >= 0) {
+        const struct span *data = &spans[group->layout];
+        for (uint32_t w = 0; w < data->size / 4; w++) {
+            uint32_t was = words[data->start + w], is = mem_read32(ctx, data->address + 4 * w);
+            if (was != is && (pointer_like(was) || pointer_like(is)))
                 return 0;
         }
+    }
     return 1;
 }
 
@@ -130,31 +182,25 @@ RECOMP_OVERRIDE(0x0010DBB0) {
     if (!pace_extra(ctx))
         TAIL_CALL(RECOMP_ORIGINAL(0x0010DBB0));
     saved_update = update;
-    groups[0] = (struct group){0, 0};
-    save_span(ctx, 0x005FDC74 + 4, 8);
-    groups[0].end = span_count;
+    /* the draw count (+4; +8 next to it stays 0 through events) */
+    spans[0] = (struct span){0x005FDC74 + 4, 4, 0};
+    span_count = 1;
+    groups[0] = (struct group){0, 1, -1};
     group_count = 1;
+    saved_full = !save_spans(ctx, 0, 1);
     uint32_t node = mem_read32(ctx, 0x005FDC74 + 0xC);
     for (; node && group_count < SAVED_WINDOWS && !saved_full; node = mem_read32(ctx, node + 4)) {
         uint32_t window = mem_read32(ctx, node + 0xC);
         if (!window)
             continue;
-        struct group *group = &groups[group_count];
-        group->first = span_count;
-        save_span(ctx, window, 0x1C8);
-        uint32_t layout = mem_read32(ctx, window + 0x1B8);
-        if (layout) {
-            uint32_t size = mem_read32(ctx, layout + 4);
-            if (size > 0x1000)
-                saved_full = 1; /* not one we know: nothing is put back */
-            else
-                save_span(ctx, mem_read32(ctx, layout + 0x14), size & ~3u);
+        int layout, count = list_window(ctx, window, &spans[span_count], SAVED_SPANS - span_count, &layout);
+        /* too much to keep, or a layout we don't know: nothing is put back */
+        if (count < 0 || !save_spans(ctx, span_count, span_count + count)) {
+            saved_full = 1;
+            break;
         }
-        save_text(ctx, mem_read32(ctx, window + 0x14));
-        save_text(ctx, mem_read32(ctx, window + 0x20));
-        save_text(ctx, mem_read32(ctx, window + 0x48));
-        group->end = span_count;
-        group_count++;
+        groups[group_count++] = (struct group){span_count, span_count + count, layout < 0 ? -1 : span_count + layout};
+        span_count += count;
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x0010DBB0));
 }
