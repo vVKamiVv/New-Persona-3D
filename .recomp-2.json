@@ -1,0 +1,26 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Persona Q2: New Cinema Labyrinth",
+  "system": "3DS",
+  "type": "recomp",
+  "original": {
+    "region": "USA"
+  },
+  "project": "Persona Q and Persona Q2 for PC",
+  "status": "in-progress",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": [
+    "3dsrecomp",
+    "Zakuro"
+  ],
+  "approach": "Static recompilation of the 3DS code with 3dsrecomp; Zakuro runs the 3DS system, graphics, sound and input",
+  "maintainers": [
+    {
+      "name": "vVKamiVv",
+      "link": "https://github.com/vVKamiVv"
+    }
+  ],
+  "notes": "Plays from a new game through the first labyrinth, battles, saving and loading, tested in short runs. No release or launcher yet."
+}
