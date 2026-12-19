@@ -50,8 +50,8 @@ game files, keys or code generated from the game here: the code is generated on 
 Windows, with Rust 1.95 or newer and LLVM (`clang` and `llvm-ar`):
 
 ```powershell
-git clone --recurse-submodules https://github.com/vVKamiVv/PersonaQXPC
-cd PersonaQXPC\external\3dsrecomp; cargo build --release
+git clone --recurse-submodules https://github.com/vVKamiVv/New-Persona-3D
+cd New-Persona-3D\external\3dsrecomp; cargo build --release
 $env:CC = "clang"; $env:AR = "llvm-ar"
 .\target\release\3dsrecomp.exe port "<your game>.3ds" ..\..\build\personaq --name personaq --zakuro ..\zakuro
 cd ..\..\build\personaq; cargo build --release
