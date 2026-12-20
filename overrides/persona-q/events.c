@@ -373,13 +373,18 @@ RECOMP_OVERRIDE(0x002360F8) {
 
 /* Characters on the field (task "fclBank", 0x00119498, steps them all through 0x00127E50: 10 characters 0x40 bytes
    apart from [[0x00539A18] + 0x10] + 4, each with flags +0 (bit 0 in use), a state +8, a model slot +0xC and a
-   count +0x14). A fade in or out counts +0x14 an update and sets the model's alpha (0x00133600: byte +0x40 of
-   [0x00133618] + slot * 0x1B4), 25 a step over 10 updates. At 60 those fades ran in half the time (characters
-   leaving after an event's last line were gone 12 refreshes early, and the next message opened early). On the
-   updates a 30 Hz game doesn't have the step runs as usual, then each alpha it changed is set halfway back, and
-   each count it moved is put back before the next step, unless that character's flags or state changed (a fade
-   starting or ending stays). So fades move every refresh at the 30 Hz pace. Known left: the same count sets
-   position offsets (0x00329B08), which are not halved: a sliding character keeps the pace but steps at 30 Hz. */
+   count +0x14). States: 1 and 4 ask for a fade in or out (fclBank's own loop sets them, from flags 0x100000 and
+   0x200000 that a command queued to the bank sets), 2 and 5 fade, counting +0x14 an update and setting the model's
+   alpha (0x00133600: byte +0x40 of [0x00133618] + slot * 0x1B4), 3 stays. A fade-in ends in state 3 after 5 or 9
+   steps, a fade-out in state 0 after 5, 9 or 10 (plain writes to +0, +8 and +0x14). At 60 the fades ran in half
+   the time, and a request made on a 30 Hz update was taken up on the extra update after it (characters leaving
+   after a scene's last line were gone 12 refreshes early, and what followed came early). On the updates a 30 Hz game
+   doesn't have, a character asking for a fade sits out (its state reads 0 during the step), the others step as
+   usual, then each alpha the step changed is set halfway back and each character's flags, state and count go back
+   to what they were: the characters move on only on 30 Hz updates, and fades show a half step in between. If the
+   host takes over inside the step, the next step puts back what it can (a request, a count one up). Known left:
+   the same count sets position offsets (0x00329B08), which are not halved: a sliding character keeps the pace but
+   steps at 30 Hz. */
 #define BANK_CHARACTERS 10
 static struct character {
     uint32_t flags, state;
@@ -396,14 +401,20 @@ static uint32_t character_alpha(Context *ctx, uint32_t character) {
     return mem_read32(ctx, 0x00133618) + (uint32_t)(int16_t)mem_read16(ctx, character + 0xC) * 0x1B4u + 0x40;
 }
 
+static int asks_for_fade(uint32_t state) { return state == 1 || state == 4; }
+
 RECOMP_OVERRIDE(0x00127E50) {
     uint32_t first = first_character(ctx), update = message_update(ctx);
+    /* only after an extra step the host took over inside: the step below sets stepped_at back to 0 when it ends */
     if (stepped_at && stepped_at == first && update == stepped_update + 1)
         for (int i = 0; i < BANK_CHARACTERS; i++) {
             uint32_t c = first + 0x40u * i;
-            if ((stepped[i].flags & 1) && mem_read32(ctx, c) == stepped[i].flags &&
-                mem_read32(ctx, c + 8) == stepped[i].state &&
-                mem_read16(ctx, c + 0x14) == (uint16_t)(stepped[i].count + 1))
+            if (!(stepped[i].flags & 1) || mem_read32(ctx, c) != stepped[i].flags)
+                continue;
+            if (asks_for_fade(stepped[i].state) && mem_read32(ctx, c + 8) == 0)
+                mem_write32(ctx, c + 8, stepped[i].state);
+            else if (mem_read32(ctx, c + 8) == stepped[i].state &&
+                     mem_read16(ctx, c + 0x14) == (uint16_t)(stepped[i].count + 1))
                 mem_write16(ctx, c + 0x14, stepped[i].count);
         }
     stepped_at = 0;
@@ -414,23 +425,28 @@ RECOMP_OVERRIDE(0x00127E50) {
         uint32_t c = first + 0x40u * i;
         stepped[i] = (struct character){mem_read32(ctx, c), mem_read32(ctx, c + 8), mem_read16(ctx, c + 0x14)};
         alpha[i] = (stepped[i].flags & 1) ? mem_read8(ctx, character_alpha(ctx, c)) : 0;
+        if ((stepped[i].flags & 1) && asks_for_fade(stepped[i].state))
+            mem_write32(ctx, c + 8, 0); /* sits out this step */
     }
-    stepped_at = first; /* armed first: the counts go back even if the host takes over inside */
+    stepped_at = first; /* armed first, in case the host takes over inside */
     stepped_update = update;
     uint32_t back = RECOMP_ORIGINAL(0x00127E50)(ctx);
     if (back == RECOMP_STOPPED)
         return back; /* shortcut: the host took over inside; this refresh's alphas stay whole */
+    stepped_at = 0;
     for (int i = 0; i < BANK_CHARACTERS; i++) {
         uint32_t c = first + 0x40u * i;
-        if (!(stepped[i].flags & 1) || mem_read32(ctx, c) != stepped[i].flags ||
-            mem_read32(ctx, c + 8) != stepped[i].state) {
-            stepped[i].state = ~mem_read32(ctx, c + 8); /* changed: never put back */
+        if (!(stepped[i].flags & 1))
             continue;
+        if (!asks_for_fade(stepped[i].state)) {
+            uint32_t at = character_alpha(ctx, c);
+            uint8_t now = mem_read8(ctx, at);
+            if (now != alpha[i])
+                mem_write8(ctx, at, (uint8_t)((alpha[i] + now + 1) / 2));
         }
-        uint32_t at = character_alpha(ctx, c);
-        uint8_t now = mem_read8(ctx, at);
-        if (now != alpha[i])
-            mem_write8(ctx, at, (uint8_t)((alpha[i] + now + 1) / 2));
+        mem_write32(ctx, c, stepped[i].flags);
+        mem_write32(ctx, c + 8, stepped[i].state);
+        mem_write16(ctx, c + 0x14, stepped[i].count);
     }
     return back;
 }

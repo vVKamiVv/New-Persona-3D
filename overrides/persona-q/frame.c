@@ -87,3 +87,16 @@ RECOMP_OVERRIDE(0x001025D8) {
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x001025D8));
 }
+
+/* A task that ends is unlinked, then freed some updates later: once an update, after the tasks run, 0x0010234C counts
+   down +0x2E of each ended task (set when the task is made, 2 or more) and frees it at 0. Others wait for that
+   free (0x0031E1D0 finds a task until then: an event waits for its script's task to be gone before its characters
+   leave, the labyrinth's walker for the event's before it takes the pad again, and each step after counts from
+   there). At 60 it counts at the end of the extra updates only: a task that ends on a 30 Hz update is freed just
+   before the 30 Hz update it is freed by at 30 (the 2nd after it for a count of 2), so every task, whichever
+   updates it runs on, first finds it gone on that update. */
+RECOMP_OVERRIDE(0x0010234C) {
+    if (pace_sixty() && !pace_extra(ctx))
+        RETURN_TO(ctx->r[14]);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0010234C));
+}
