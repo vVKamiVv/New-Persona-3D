@@ -447,3 +447,41 @@ RECOMP_OVERRIDE(0x00255318) {
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x00255318));
 }
+
+/* 0x001C8B3C (task "BTL_MENU_PROCESS", block [r0 + 0x38]) is the command menu: each update it steps its state +0x48
+   (3 takes a press, 0x0038CA00, once byte +0x22 is clear and +0x4C is 1), counts +0x10 round to 0x78, which its
+   items animate by (0x0024DCA8, one per item), and from state 2 queues its draw (from 0x001C8D1C). On the updates a 30 Hz
+   game doesn't have only the draw is queued: the menu opens and animates in 30 Hz steps and takes a press when it
+   does at 30 (stepping every update it ran a count ahead, and a press made as it opened was dropped). */
+RECOMP_OVERRIDE(0x001C8B3C) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001C8B3C));
+    uint32_t task = ctx->r[0];
+    /* push {r4, r5, r6, r7, r8, sb, sl, lr} */
+    const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[8], ctx->r[9], ctx->r[10], ctx->r[14]};
+    ctx->r[13] -= 0x20;
+    for (int i = 0; i < 8; i++)
+        mem_write32(ctx, ctx->r[13] + 4u * (uint32_t)i, words[i]);
+    ctx->r[6] = mem_read32(ctx, task + 0x38);
+    ctx->r[7] = task;
+    return pace_jump(ctx, 0x001C8D1C); /* its draw */
+}
+
+/* 0x001AB004 (task "btlList", block [r0 + 0x38]) is the list a command opens (skills, items): its state +4 sweeps
+   it in (0x00302050, by the count +0x2E0), takes the picks, and from 0x001AB134 it queues its draw unless the state
+   is 5. On the updates a 30 Hz game doesn't have only the draw is queued: it sweeps in over its 30 Hz updates
+   (stepping every update it took 4 refreshes against 7). */
+RECOMP_OVERRIDE(0x001AB004) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001AB004));
+    uint32_t task = ctx->r[0];
+    /* push {r4, r5, r6, r7, lr}; sub sp, sp, #0xc */
+    const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[14]};
+    ctx->r[13] -= 0x14;
+    for (int i = 0; i < 5; i++)
+        mem_write32(ctx, ctx->r[13] + 4u * (uint32_t)i, words[i]);
+    ctx->r[13] -= 0xC;
+    ctx->r[4] = mem_read32(ctx, task + 0x38);
+    ctx->r[5] = task;
+    return pace_jump(ctx, 0x001AB134); /* its draw */
+}

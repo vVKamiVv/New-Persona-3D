@@ -8,8 +8,8 @@
    Battles and scene changes count waits, motions, camera moves and their menus in updates
    all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
    they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
-   30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c) and story events
-   there (events.c) update every refresh. */
+   30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c), story events there
+   (events.c) and battles but for their results screen (battle.c) update every refresh. */
 #include <stdlib.h>
 #include "pace.h"
 
@@ -39,7 +39,7 @@ int pace_event;
 /* the task list (0x00102208 runs it each update): first at [0x0058A368 + 0x18], next at +0x3C, name at +0 */
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
-    int held = 0, battle = 0, swirl = 0, door = through_door(ctx), event = 0, manager = 0, labyrinth = 0;
+    int held = 0, battle = 0, swirl = 0, help = 0, door = through_door(ctx), event = 0, manager = 0, labyrinth = 0;
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
         for (int i = 0; i < 18; i++)
@@ -53,6 +53,7 @@ static int held_scene(Context *ctx, int hold_battles) {
         event |= !strncmp(name, "evt", 3);
         labyrinth |= !strcmp(name, "dungeon main");
         swirl |= !strncmp(name, "shdEnc", 6);
+        help |= !strcmp(name, "fntMsgWindowSystem");
         if (!strncmp(name, "shdEnc", 6) || !strncmp(name, "BATTLE", 6) || !strncmp(name, "BTL_", 4) ||
             !strncmp(name, "btl", 3) || !strcmp(name, "dungeon_exit"))
             held = 1;
@@ -65,8 +66,11 @@ static int held_scene(Context *ctx, int hold_battles) {
     /* a story event in a labyrinth runs at 60 (events.c), with its scene manager; the town (its field is an event,
        evtField) is held */
     held |= (event && !labyrinth) || (manager && !(event && labyrinth));
-    /* testing: a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it */
-    return hold_battles || swirl || !battle ? held : 0;
+    /* a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it, but while a
+       help window is up (the tutorial's pages: at 60 it opened 3 refreshes sooner and took a press 30 dropped).
+       Its results screen comes after BATTLE_MAIN_PROC ends and is held by its BTL_ tasks (each of its 2D
+       animations counts and draws in its update) */
+    return hold_battles || swirl || !battle ? held : help;
 }
 
 RECOMP_OVERRIDE(0x001025D8) {
@@ -75,11 +79,11 @@ RECOMP_OVERRIDE(0x001025D8) {
         uint32_t graphics = mem_read32(ctx, 0x00589250);
         if (interval == UINT32_MAX)
             interval = mem_read32(ctx, graphics + 0xC68);
-        /* testing: PQ_HOLD=0 holds nothing, PQ_HOLD=battle holds all but battles, to measure what still runs fast */
+        /* testing: PQ_HOLD=0 holds nothing, PQ_HOLD=1 holds battles too ("battle", the default, doesn't) */
         static int holds = -1;
         if (holds < 0) {
             const char *value = getenv("PQ_HOLD");
-            holds = !value ? 1 : !strcmp(value, "0") ? 0 : !strcmp(value, "battle") ? 2 : 1;
+            holds = !value || !*value || !strcmp(value, "battle") ? 2 : !strcmp(value, "0") ? 0 : 1;
         }
         int held = held_scene(ctx, holds == 1) && holds; /* run even unheld: it sets pace_event */
         pace_hold(held);
