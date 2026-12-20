@@ -58,11 +58,14 @@ RECOMP_OVERRIDE(0x0010D624) {
    step. A job made on such an update draws its first step then, and its data is put back for the 30 Hz update
    after, which draws that step again. */
 static uint32_t job_size(uint32_t function) {
-    /* traced: the step count and a draw, nothing else. Other jobs (0x003B577C, 0x003CD0EC, 0x003E67A4,
-       0x003CD338, 0x00424ED8, 0x00424B44, 0x004395EC, 0x00444B08, 0x00447C08, 0x00448E50) still step every update */
+    /* traced: the step count and a draw, nothing else. Other jobs (0x003B577C, 0x003CD0EC, 0x00424ED8,
+       0x00424B44, 0x00444B08, 0x00447C08, 0x00448E50) still step every update */
     switch (function) {
     case 0x00434C74: return 4;    /* a box wiping away: draws step [data], then counts it to 5 */
+    case 0x003E67A4:              /* a speaker's box closing: counts +0x10, draws by it (0x002C168C, 0x002C1698) */
+    case 0x003CD338: return 0x14; /* the same (0x002C168C, 0x002C15B0); both end at 3, telling the box (0x0041A7A0) */
     case 0x00449EF0: return 0x2C; /* counts +0x28 to 5, then draws by it (0x00448EEC) */
+    case 0x004395EC: return 0x98; /* a press on a message: counts +0x94 to 5, a sprite by it (0x0037D12C) */
     }
     return 0;
 }
@@ -70,7 +73,7 @@ static uint32_t job_size(uint32_t function) {
 #define JOB_SLOTS 32
 static struct job {
     uint32_t job, function, before_at, after_at; /* after_at: the extra update whose leftovers are in after */
-    uint32_t before[0x2C / 4], after[0x2C / 4];
+    uint32_t before[0x98 / 4], after[0x98 / 4];
 } jobs[JOB_SLOTS];
 
 RECOMP_OVERRIDE(0x0011AA48) {
