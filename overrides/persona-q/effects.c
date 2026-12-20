@@ -48,3 +48,65 @@ RECOMP_OVERRIDE(0x0010D624) {
         RETURN_TO(ctx->r[14]);
     TAIL_CALL(RECOMP_ORIGINAL(0x0010D624));
 }
+
+/* Short screen effects (a text box wiping away, flashes) are jobs on drawTask's layer lists: 0x002CD528 makes one
+   (r0 the size of its data, r1 its function), and every update drawTask (0x0010CC10, through 0x00118B50 and
+   0x0012B4F8) runs it with 0x0011AA48, which calls the function on the job's data ([job + 8], function [job + 0xC])
+   and drops it once that gives back nonzero. Each function counts a step in its data and draws by it, ending after
+   a few steps, so at 60 they ran twice as fast (a box wiped away in 3 refreshes against 6). On the updates a 30 Hz
+   game doesn't have the job runs again from its data as it was before the 30 Hz update's call, drawing the same
+   step. A job made on such an update draws its first step then, and its data is put back for the 30 Hz update
+   after, which draws that step again. */
+static uint32_t job_size(uint32_t function) {
+    /* traced: the step count and a draw, nothing else. Other jobs (0x003B577C, 0x003CD0EC, 0x003E67A4,
+       0x003CD338, 0x00424ED8, 0x00424B44, 0x004395EC, 0x00444B08, 0x00447C08, 0x00448E50) still step every update */
+    switch (function) {
+    case 0x00434C74: return 4;    /* a box wiping away: draws step [data], then counts it to 5 */
+    case 0x00449EF0: return 0x2C; /* counts +0x28 to 5, then draws by it (0x00448EEC) */
+    }
+    return 0;
+}
+
+#define JOB_SLOTS 32
+static struct job {
+    uint32_t job, function, before_at, after_at; /* after_at: the extra update whose leftovers are in after */
+    uint32_t before[0x2C / 4], after[0x2C / 4];
+} jobs[JOB_SLOTS];
+
+RECOMP_OVERRIDE(0x0011AA48) {
+    uint32_t job = ctx->r[1], data = mem_read32(ctx, job + 8), function = mem_read32(ctx, job + 0xC);
+    uint32_t size = job_size(function), update = mem_read32(ctx, mem_read32(ctx, 0x005271C0) + 4);
+    if (!pace_sixty() || !size || !data)
+        TAIL_CALL(RECOMP_ORIGINAL(0x0011AA48));
+    struct job *slot = NULL, *free = &jobs[0];
+    for (int i = 0; i < JOB_SLOTS; i++) {
+        if (jobs[i].job == job && jobs[i].function == function)
+            slot = &jobs[i];
+        if (jobs[i].before_at < free->before_at)
+            free = &jobs[i]; /* the oldest */
+    }
+    if (!pace_extra(ctx)) {
+        if (!slot)
+            *(slot = free) = (struct job){job, function, 0, 0, {0}, {0}};
+        if (slot->after_at && slot->after_at == slot->before_at && slot->after_at + 1 == update)
+            for (uint32_t w = 0; w < size / 4; w++)
+                mem_write32(ctx, data + 4 * w, slot->after[w]);
+        for (uint32_t w = 0; w < size / 4; w++)
+            slot->before[w] = mem_read32(ctx, data + 4 * w);
+        slot->before_at = update;
+        slot->after_at = 0;
+    } else {
+        if (!slot)
+            *(slot = free) = (struct job){job, function, 0, 0, {0}, {0}};
+        int again = slot->before_at + 1 == update;
+        for (uint32_t w = 0; w < size / 4; w++) {
+            slot->after[w] = mem_read32(ctx, data + 4 * w);
+            if (again)
+                mem_write32(ctx, data + 4 * w, slot->before[w]);
+        }
+        if (!again)
+            slot->before_at = update; /* made on this update (or not seen on the last): put back on the next */
+        slot->after_at = update;
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x0011AA48));
+}

@@ -63,6 +63,11 @@ static int held_scene(Context *ctx, int hold_battles) {
             held = 1;
     }
     pace_event = event;
+    /* testing: PQ_TOWN=1 runs the town as a labyrinth's events */
+    static int town = -1;
+    if (town < 0)
+        town = getenv("PQ_TOWN") && !strcmp(getenv("PQ_TOWN"), "1");
+    labyrinth |= town;
     /* a story event in a labyrinth runs at 60 (events.c), with its scene manager; the town (its field is an event,
        evtField) is held */
     held |= (event && !labyrinth) || (manager && !(event && labyrinth));
