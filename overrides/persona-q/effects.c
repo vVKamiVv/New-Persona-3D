@@ -1,13 +1,62 @@
 /* Short moves the game starts and then counts in updates. */
 #include "pace.h"
 
-/* Starts a move in a free slot of a list: from d0 to d1 (x y pairs) and d2, with a duration in updates (r2) after
-   a delay in updates (r3). 0x00430310 then counts the delay down and the duration up, placing the slot by the
-   fraction of the duration gone. At 60 Hz both counts are doubled, so the move takes as long. */
+/* Moves the game starts and counts in updates: 0x002AB7E0 starts one in a free slot of a list (r0; [list] its
+   slots, 0x44 bytes each, [list + 4] how many, bit 0 of +0 a slot in use): from d0 to d1 (x y pairs) and d2, with
+   a duration in updates (r2, kept at +0x30) after a delay in updates (r3, +0x34). 0x003FB610 steps a list once
+   an update through 0x00430310, which counts the delay down and the count +0x2C up, placing the slot by the
+   fraction of the duration gone. At 60 Hz both lengths are doubled, so the move takes as long. A move keeps the
+   lengths it was started with, so moves started while the game was held at 30 Hz (the labyrinth's floating cards
+   as it comes back after a battle) finished twice as fast once it ran at 60 again, and moves started at 60
+   crawled through a held update: when a list is first started in or stepped at another rate, its moves in flight
+   are put on it (count, duration and delay doubled, or halved). A new list is first touched by a start, with no
+   move in flight to put on. */
+static struct move_list {
+    uint32_t list, update;
+    int steps;
+} move_lists[8];
+
+static void moves_at_rate(Context *ctx, uint32_t list) {
+    uint32_t update = mem_read32(ctx, mem_read32(ctx, 0x005271C0) + 4);
+    int steps = pace_steps();
+    struct move_list *m = &move_lists[0];
+    for (int i = 0; i < 8; i++) {
+        if (move_lists[i].list == list) {
+            m = &move_lists[i];
+            break;
+        }
+        if (move_lists[i].update < m->update)
+            m = &move_lists[i]; /* the longest untouched */
+    }
+    if (m->list != list)
+        *m = (struct move_list){list, update, steps};
+    if (m->steps != steps) {
+        uint32_t slots = mem_read32(ctx, list), count = mem_read32(ctx, list + 4);
+        for (uint32_t i = 0; i < count; i++) {
+            uint32_t slot = slots + 0x44 * i;
+            if (!(mem_read32(ctx, slot) & 1))
+                continue;
+            for (uint32_t at = 0x2C; at <= 0x34; at += 4) { /* count, duration, delay */
+                int32_t value = (int32_t)mem_read32(ctx, slot + at);
+                value = steps == 2 ? value * 2 : (value + (at != 0x2C)) / 2;
+                mem_write32(ctx, slot + at, (uint32_t)value);
+            }
+        }
+    }
+    m->update = update;
+    m->steps = steps;
+}
+
 RECOMP_OVERRIDE(0x002AB7E0) {
+    moves_at_rate(ctx, ctx->r[0]);
     ctx->r[2] *= (uint32_t)pace_steps();
     ctx->r[3] *= (uint32_t)pace_steps();
     TAIL_CALL(RECOMP_ORIGINAL(0x002AB7E0));
+}
+
+RECOMP_OVERRIDE(0x003FB610) {
+    moves_at_rate(ctx, ctx->r[0]);
+    TAIL_CALL(RECOMP_ORIGINAL(0x003FB610));
 }
 
 /* Moves an effect instance (r0: the battle's hits, bursts and sparks) on a frame: places it, runs each of its parts
