@@ -305,10 +305,10 @@ RECOMP_OVERRIDE(0x00118B2C) {
 }
 
 /* An event's own tasks: evtLock (0x001AD4F8) and evtMain (0x001AD87C) start, run and end it, evtField (0x001B5720)
-   and evtScene (0x001B5E6C) set up its scene and wait on it, and gsManager (0x0021AAE4) changes scenes; they count
-   their waits in updates (the black before an event's scene opens ran 18 refreshes short at 60), so on the updates
-   a 30 Hz game doesn't have they sit out (giving back 0, as when they carry on), but for evtMain's and evtField's
-   draws. */
+   and evtScene (0x001B5E6C) set up its scene and wait on it, evtCmd (0x001A87D8) plays a cut scene's timeline, and
+   gsManager (0x0021AAE4) changes scenes; they count their waits in updates (the black before an event's scene
+   opens ran 18 refreshes short at 60, and a cut scene's subtitles ran a few lines ahead), so on the updates a 30 Hz
+   game doesn't have they sit out (giving back 0, as when they carry on), but for evtMain's and evtField's draws. */
 RECOMP_OVERRIDE(0x001AD4F8) {
     if (pace_extra(ctx)) {
         ctx->r[0] = 0;
@@ -350,6 +350,45 @@ RECOMP_OVERRIDE(0x001B5E6C) {
         RETURN_TO(ctx->r[14]);
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x001B5E6C));
+}
+
+/* evtCmd (block [r0 + 0x38], flags +0): once started (bit 0) and set up (bit 3) it steps its loads (list +0x18,
+   0x001CAEA8) and, when none is left, its lasting commands (list +0x14, 0x001CAF8C; an item's next at +8, its
+   command at +0xC, the command's type at +0xC), then its timeline (list +4): a count +0xC goes one up an update
+   until the next command's time, and each command due runs (0x0044F554; a voice line starts there). On the updates
+   a 30 Hz game doesn't have it sits out, but for the lasting commands that queue a callback for every frame
+   (type 0x11 with +0x10 set: a light's direction, 0x00377A58(command); 0x12: the 3D focus, 0x00271280), which are
+   queued as evtCmd queues them (not once bit 1 ends the commands). The calls are made inside evtCmd's own frame,
+   so if the host takes over in one the game goes on from evtCmd's end (0x001A88EC: give back 0). */
+RECOMP_OVERRIDE(0x001A87D8) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x001A87D8));
+    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38), flags = mem_read32(ctx, block);
+    uint32_t loads = mem_read32(ctx, block + 0x18), lasting = mem_read32(ctx, block + 0x14);
+    if ((flags & 9) != 9 || (flags & 2) || !loads || mem_read32(ctx, loads + 4) || !lasting) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[8],
+                              ctx->r[9], ctx->r[10], ctx->r[11], ctx->r[14]}; /* push {r4-r11, lr} */
+    push_words(ctx, words, 9);
+    ctx->r[13] -= 0x14; /* sub sp, sp, #0x14 */
+    for (uint32_t item = mem_read32(ctx, lasting + 4), count = 0; item && count < 256; count++) {
+        uint32_t next = mem_read32(ctx, item + 8), command = mem_read32(ctx, item + 0xC);
+        uint32_t type = mem_read32(ctx, command + 0xC), callee = 0;
+        if (type == 0x11 && mem_read32(ctx, command + 0x10)) {
+            callee = 0x00377A58;
+            ctx->r[0] = ctx->r[1] = command;
+        } else if (type == 0x12) {
+            callee = 0x00271280;
+            ctx->r[0] = flags;
+            ctx->r[1] = command;
+        }
+        if (callee && pace_call(ctx, callee, 0x001A88EC) == RECOMP_STOPPED)
+            return RECOMP_STOPPED;
+        item = next;
+    }
+    return pace_jump(ctx, 0x001A88EC); /* add sp, sp, #0x14; mov r0, #0; pop {r4-r11, pc} */
 }
 
 RECOMP_OVERRIDE(0x0021AAE4) {
