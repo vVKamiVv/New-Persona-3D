@@ -158,25 +158,17 @@ RECOMP_OVERRIDE(0x0033CCB4) {
     TAIL_CALL(RECOMP_ORIGINAL(0x0033CCB4));
 }
 
-/* The labyrinth's encounter gauge (task "dg_enemy_appear", block [r0 + 0x38], state byte +0: 0 off, 1 opening, 3 up,
-   2 and 4 a level change, 5 closing): each update it checks the danger level (0x0036CBD4, which sets 2 or 4 when it
-   changes), steps its animation (0x0036CC6C: counts and eases, and a random number at the end of each idle bubble
-   cycle, 0x00450478), then queues its draw unless 0x002DD61C says not. At 60 it steps on the update other code opens
-   or closes it on (states 1 and 5, set only from outside; an opening at a count of 0) and every second update after,
-   as at 30, so its timing and its random numbers are those of 30; on the updates between only the draw is queued. */
-static uint32_t gauge_block, gauge_update; /* the gauge and the update it last stepped on */
-static uint8_t gauge_state;                /* its state then */
-
+/* The labyrinth's encounter gauge (task "dg_enemy_appear", block [r0 + 0x38], state byte +0, 0 off): each update it
+   checks the danger level (0x0036CBD4, which sets the state to 2 or 4 when the level changes), steps its animation
+   (0x0036CC6C: opening, level changes, closing and the idle bubbles, counts and eases, and a random number at the end
+   of each bubble cycle, 0x00450478), then queues its draw unless 0x002DD61C says not. On the updates a 30 Hz game
+   doesn't have only the draw is queued: it moves at 30 Hz steps with the timing of 30, and draws its random numbers
+   on the same updates as the rest of the game, in the same order as at 30 (on its own phase they came before
+   others' and every later number went elsewhere). */
 RECOMP_OVERRIDE(0x00206A1C) {
-    uint32_t task = ctx->r[0], gauge = mem_read32(ctx, task + 0x38), update = fade_update(ctx);
-    uint8_t state = gauge ? mem_read8(ctx, gauge) : 0;
-    if (!state)
-        TAIL_CALL(RECOMP_ORIGINAL(0x00206A1C)); /* off: nothing runs */
-    if (!pace_sixty() || gauge != gauge_block || update != gauge_update + 1 ||
-        ((state == 1 || state == 5) && state != gauge_state) || (state == 1 && !mem_read32(ctx, gauge + 4))) {
-        gauge_block = gauge, gauge_update = update, gauge_state = state;
+    uint32_t task = ctx->r[0], gauge = mem_read32(ctx, task + 0x38);
+    if (!pace_extra(ctx) || !gauge || !mem_read8(ctx, gauge))
         TAIL_CALL(RECOMP_ORIGINAL(0x00206A1C));
-    }
     const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[14]}; /* push {r4, r5, r6, lr} */
     ctx->r[13] -= 0x10;
     for (int i = 0; i < 4; i++)
