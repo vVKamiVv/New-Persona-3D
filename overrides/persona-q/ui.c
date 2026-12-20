@@ -47,7 +47,9 @@ RECOMP_OVERRIDE(0x0044D1F4) {
    while it runs. Every update ends by queueing its draw (0x00115D40, from 0x00110768), which reads the block when the
    frame is drawn and shades by count / length (type +8 picks the look).
    On the updates a 30 Hz game doesn't have the count and state stay, and the fade draws half a step on: count and
-   length are doubled, plus or minus one, and put back at its next run, unless the game changed them since. */
+   length are doubled, plus or minus one, and put back at its next run, unless the game changed them since. The
+   wipes (types 4 and 5, 0x00136EF0 and 0x00134DA0) don't draw a doubled count as half a step on (it showed another
+   point of the wipe, a flicker), so they stay on their step. */
 static struct fade {
     uint32_t block, update;
     int32_t count, length, wrote_count, wrote_length;
@@ -80,7 +82,8 @@ RECOMP_OVERRIDE(0x001106C0) {
         TAIL_CALL(RECOMP_ORIGINAL(0x001106C0));
     uint32_t state = mem_read32(ctx, block + 4);
     int32_t count = (int32_t)mem_read32(ctx, block + 0x10), length = (int32_t)mem_read32(ctx, block + 0xC);
-    int32_t half = length > 0x3FFFFFFF ? 0  /* doubled below */
+    uint32_t type = mem_read32(ctx, block + 8);
+    int32_t half = length > 0x3FFFFFFF || type == 4 || type == 5 ? 0  /* doubled below */
                    : state == 2 && count >= 0 && count < length ? 1 : state == 5 && count > 0 && count <= length ? -1 : 0;
     for (int i = 0; half && !stepped && !slot && i < 4; i++)
         if (!fades_saved[i].block)
