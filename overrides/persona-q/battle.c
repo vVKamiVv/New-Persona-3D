@@ -302,6 +302,22 @@ RECOMP_OVERRIDE(0x001037B8) {
     TAIL_CALL(RECOMP_ORIGINAL(0x001037B8));
 }
 
+/* 0x00103DFC reads the touch screen once an update (0x00614AD0): touching +4, down +0x10 and the last read's down
+   +0x11 (a release is +0x11 without +0x10), a new touch or its repeat +0x12 (the first read of a touch, then again
+   once +0x14, its count of reads, passes +0x18 and every +0x1C after). In a battle or a story event it sits out the
+   updates a 30 Hz game doesn't have, as the buttons do, and leaves no new touch or release: a tap begun or ended
+   then is seen at the next read, so the bottom screen's buttons in an event, which take touches on 30 Hz updates
+   only, miss none (at 60 a tap there was lost whenever it began on an extra update). */
+RECOMP_OVERRIDE(0x00103DFC) {
+    if (pace_extra(ctx) && (mem_read32(ctx, 0x004FA228) || pace_event)) {
+        mem_write8(ctx, 0x00614AD0 + 0x12, 0);
+        mem_write8(ctx, 0x00614AD0 + 0x11, mem_read8(ctx, 0x00614AD0 + 0x10));
+        ctx->r[0] = 1;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x00103DFC));
+}
+
 /* 0x003D4C94 draws a party member's panel in battle (r0 the panel; from its draw callback 0x00412F2C, queued once an
    update by BTL_CALC_PANEL 0x003529E4). With a BOOST banner on (byte +0x10 of the character's slot: 21 slots of 20
    bytes from [0x004FE4F0] + 0xD0, by character id, started by 0x003F28D8) the draw also moves it a step: the count
