@@ -13,9 +13,9 @@ int pace_sixty(void);
 /* holds the game at 30 Hz updates (on) or lets it update every refresh again (off) */
 void pace_hold(int on);
 
-/* set while a story event (a task named evt*), the swirl before a battle, a battle's party page or results screen, a town
-   screen, the labyrinth's menu or a start screen (logos, title, a new game's questions) runs (frame.c): the buttons and
-   the touch screen are then read on the 30 Hz updates only (battle.c) */
+/* set while a story event (a task named evt*), the swirl before a battle, a battle's party page or results screen, a
+   town screen, the labyrinth's menu or a start screen (logos, title, a new game's questions) runs (frame.c): the buttons
+   and the touch screen are then read on the 30 Hz updates only (battle.c) */
 extern int pace_event;
 
 /* set while the town's menus, the labyrinth's, a battle's party page, the start screens or a persona's window on the
