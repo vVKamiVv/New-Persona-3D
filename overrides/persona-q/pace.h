@@ -13,12 +13,13 @@ int pace_sixty(void);
 /* holds the game at 30 Hz updates (on) or lets it update every refresh again (off) */
 void pace_hold(int on);
 
-/* set while a story event (a task named evt*), a battle's results screen, a town screen or the labyrinth's menu runs
-   (frame.c): the buttons and the touch screen are then read on the 30 Hz updates only (battle.c) */
+/* set while a story event (a task named evt*), the swirl before a battle, a battle's results screen, a town screen, the
+   labyrinth's menu or a start screen (logos, title, a new game's questions) runs (frame.c): the buttons and the touch
+   screen are then read on the 30 Hz updates only (battle.c) */
 extern int pace_event;
 
-/* set while the town's menus or the labyrinth's run (frame.c): their tasks sit out the extra updates, which draw them
-   half a step on (menus.c) */
+/* set while the town's menus, the labyrinth's or the start screens run (frame.c): their tasks sit out the extra
+   updates, which draw them half a step on (menus.c) */
 extern int pace_menu;
 
 /* the tasks and their draws have run (menus.c) */
@@ -26,6 +27,9 @@ void pace_menu_end(Context *ctx);
 
 /* the count a menu's draw should ease by, given the one it asked for (menus.c) */
 float pace_menu_count(Context *ctx, float count);
+
+/* set when the next ease by the game's 0x0032BCD0 should be taken half a count on (battle.c; results.c clears it) */
+extern int pace_half_ease;
 
 /* updates per 30 Hz frame: 2 at 60 Hz, else 1 */
 static inline int pace_steps(void) { return pace_sixty() ? 2 : 1; }
@@ -59,6 +63,23 @@ static inline uint32_t pace_call(Context *ctx, uint32_t address, uint32_t back) 
     ctx->thumb = 0;
     ctx->r[15] = address;
     return recomp_call(ctx);
+}
+
+/* a function's own prologue: push {r4 .. r<last>, lr}, vpush {d8 ..} (doubles of them), sub sp, sp, #room */
+static inline void pace_prologue(Context *ctx, int last, int doubles, uint32_t room) {
+    ctx->r[13] -= 4;
+    mem_write32(ctx, ctx->r[13], ctx->r[14]);
+    for (int i = last; i >= 4; i--) {
+        ctx->r[13] -= 4;
+        mem_write32(ctx, ctx->r[13], ctx->r[i]);
+    }
+    for (int i = 15 + 2 * doubles; i >= 16; i--) {
+        uint32_t bits;
+        memcpy(&bits, &ctx->vfp[i], 4);
+        ctx->r[13] -= 4;
+        mem_write32(ctx, ctx->r[13], bits);
+    }
+    ctx->r[13] -= room;
 }
 
 /* goes on in the guest at address, as a jump there would (bit 0 for Thumb) */

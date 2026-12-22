@@ -289,7 +289,7 @@ RECOMP_OVERRIDE(0x00247288) {
 
 /* 0x001037B8 reads the buttons once an update (pad 0 at 0x006146A0): held +0x28, newly pressed +0x24 (held now and not
    at the last read, kept at +0x38), the same with key repeat +0x2C (repeat counts +0x160 by update), released +0x30.
-   In a battle ([0x004FA228] set), its results, a story event, the town or a menu (pace_event), on the updates a 30 Hz
+   In a battle ([0x004FA228] set) or with pace_event set (a story event, a menu, ...), on the updates a 30 Hz
    game doesn't have it sits out and leaves no press, repeat or release: a button pressed then shows as pressed at the
    next read, as on a 30 Hz game, so menus that move at the 30 Hz moments miss nothing and repeat at the 30 Hz pace. */
 RECOMP_OVERRIDE(0x001037B8) {
@@ -446,6 +446,33 @@ RECOMP_OVERRIDE(0x00255318) {
         RETURN_TO(ctx->r[14]);
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x00255318));
+}
+
+/* 0x0024DF48 (task "BTL_SCRIPT_CAMERA", block [r0 + 0x38]) runs a list of camera moves, the opening's behind the swirl
+   and others: +0 is 1 while a move runs, +4 the list's next (its data +0, its function +4). Most ease the camera from
+   one place to another by the count +0xA0 of their data, one up an update, in certain states of their own (int16 +0),
+   and hand it on (0x002E8D50), which keeps it. On the updates a 30 Hz game doesn't have those ease half a count
+   further, with the count left where it was; all else (a move's other states, the other moves) sits out, and the camera
+   stays. */
+RECOMP_OVERRIDE(0x0024DF48) {
+    static const struct {
+        uint32_t function;
+        int16_t state;
+    } moves[] = {{0x00354C4C, 0}, {0x0037161C, 0}, {0x003719A4, 0}, {0x003719A4, 3}, {0x003AB2F4, 0}, {0x0026683C, 1}};
+    if (!pace_extra(ctx) || pace_half_ease) /* half a count asked for already: this is a second run (see menus.c) */
+        TAIL_CALL(RECOMP_ORIGINAL(0x0024DF48));
+    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38), move = mem_read32(ctx, block + 4);
+    for (unsigned i = 0; mem_read32(ctx, block) == 1 && move && i < sizeof moves / sizeof moves[0]; i++) {
+        uint32_t data = mem_read32(ctx, move), count = mem_read32(ctx, data + 0xA0);
+        if (mem_read32(ctx, move + 4) != moves[i].function || (int16_t)mem_read16(ctx, data) != moves[i].state ||
+            !count)
+            continue;
+        mem_write32(ctx, data + 0xA0, count - 1); /* the original adds it back */
+        pace_half_ease = 1;
+        TAIL_CALL(RECOMP_ORIGINAL(0x0024DF48));
+    }
+    ctx->r[0] = 0;
+    RETURN_TO(ctx->r[14]);
 }
 
 /* 0x001C8B3C (task "BTL_MENU_PROCESS", block [r0 + 0x38]) is the command menu: each update it steps its state +0x48
