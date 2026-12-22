@@ -558,3 +558,44 @@ RECOMP_OVERRIDE(0x00119498) {
         return call_then_0(ctx, 0x00127E50);
     TAIL_CALL(RECOMP_ORIGINAL(0x00119498));
 }
+
+/* System message windows (layout 0x0025C8A0: the tutorial's help pages, a few in town). Task "fntMsgWindowSystem"
+   (0x00439004, static block 0x005A939C: state +0, what it loads +4) loads their frame, asking once an update whether
+   it has come (state 1), and counts 5 updates after the window closes. "fntMsgTutorial" (0x00440C38) loads the
+   picture of a page that has one, also a step an update. The frame's files take a step an update too (0x00101424
+   steps all those under way), 3 or 4 in all as the file thread comes round: at 60 a help page opened 5 refreshes
+   sooner, and took a press a 30 Hz game drops. So both tasks run on the 30 Hz updates only, and the files while the
+   frame is waited for. */
+#define FRAME_LOAD 0x005A939C
+
+/* gives back 0: from a task, that it goes on; nothing reads it from the others */
+static uint32_t sit_out(Context *ctx) {
+    ctx->r[0] = 0;
+    RETURN_TO(ctx->r[14]);
+}
+
+RECOMP_OVERRIDE(0x00439004) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00439004));
+}
+
+RECOMP_OVERRIDE(0x00440C38) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00440C38));
+}
+
+RECOMP_OVERRIDE(0x00101424) {
+    if (pace_extra(ctx) && mem_read16(ctx, FRAME_LOAD) == 1 && mem_read32(ctx, FRAME_LOAD + 4))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00101424));
+}
+
+/* Makes "fntMsgTutorial". A page asks for one on every update until the last page's has gone, so at 60 it could make
+   more of them than at 30: only on the 30 Hz updates too. */
+RECOMP_OVERRIDE(0x004345D0) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x004345D0));
+}

@@ -44,7 +44,7 @@ int pace_event;
 /* the task list (0x00102208 runs it each update): first at [0x0058A368 + 0x18], next at +0x3C, name at +0 */
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
-    int held = 0, battle = 0, results = 0, swirl = 0, help = 0, window = 0, door = through_door(ctx), event = 0,
+    int held = 0, battle = 0, results = 0, swirl = 0, window = 0, door = through_door(ctx), event = 0,
         manager = 0, town = 0, maze = 0, menu = 0, start = 0;
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
@@ -66,7 +66,6 @@ static int held_scene(Context *ctx, int hold_battles) {
         start |= !strcmp(name, "initDataRead") || !strcmp(name, "logoDrawProc") || !strcmp(name, "GameSequenceProc") ||
                  !strcmp(name, "fiction") || !strcmp(name, "nameEntryHero");
         swirl |= !strncmp(name, "shdEnc", 6);
-        help |= !strcmp(name, "fntMsgWindowSystem");
         window |= !strncmp(name, "shdPersona", 10);
         if (!strncmp(name, "shdEnc", 6) || !strncmp(name, "BATTLE", 6) || !strncmp(name, "BTL_", 4) ||
             !strncmp(name, "btl", 3) || !strcmp(name, "dungeon_exit"))
@@ -83,12 +82,11 @@ static int held_scene(Context *ctx, int hold_battles) {
        labyrinth just left is still there */
     held |= (manager || (town && maze)) && !event;
     pace_menu = (town && !maze) || menu || start || (results && window);
-    /* a battle runs at 60 from the encounter swirl on (swirl.c), whatever scene changes run around it, but while a
-       help window is up (the tutorial's pages: at 60 it opened 3 refreshes sooner and took a press 30 dropped).
-       Its results screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but while the persona
-       windows are there (made after every battle for a moment, and shown while shdPersonaLvUpSeq runs a persona's level
-       up or new skill; they count in their draws too) all of it is paced in menus.c */
-    return hold_battles || !(battle || results || swirl) ? held : help;
+    /* a battle runs at 60 from the encounter swirl on (swirl.c), whatever scene changes run around it. Its results
+       screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but while the persona windows are
+       there (made after every battle for a moment, and shown while shdPersonaLvUpSeq runs a persona's level up or new
+       skill; they count in their draws too) all of it is paced in menus.c */
+    return held && (hold_battles || !(battle || results || swirl));
 }
 
 RECOMP_OVERRIDE(0x001025D8) {
