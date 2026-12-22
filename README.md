@@ -1,24 +1,26 @@
 # Persona Q and Persona Q2 for PC
 
-**True 60 FPS progress (approximate).** 60 real updates a second at the game's normal speed, with no frame
-interpolation. Not in builds yet: the game still runs at 30 FPS.
+**True 60 FPS progress (approximate).** The game itself updates 60 times a second, at its normal
+speed. No made-up in-between pictures (frame interpolation) are used. The option is there for Persona Q, but there is no
+download yet: you have to [build the game yourself](#building). It is off by default, so the game runs at 30 FPS as on
+the 3DS until you [turn it on](#turning-on-60-fps). Persona Q2 has no 60 FPS yet.
 
 ```mermaid
 xychart-beta
     title "Persona Q at true 60 FPS (% done, approx.)"
     x-axis ["Labyrinth walking", "Doors and stairs", "Battles", "Story scenes", "Town and menus", "60 FPS option"]
     y-axis "% done" 0 --> 100
-    bar [95, 95, 87, 85, 85, 0]
+    bar [95, 95, 87, 85, 85, 90]
 ```
 
 | Area | State |
 |---|---|
-| Labyrinth walking | Runs at 60 at the right speed. In the tested section, the "A Check!" prompt and the encounter gauge (the danger orb at the bottom right of the top screen) keep the timing they have at 30, give or take a refresh (1/60 of a second): the prompt moves every refresh, and the gauge moves in 30 FPS steps. The floating cards (the cards drifting in the air) keep their speed after a battle, but at 60 they sometimes drift a different way than at 30 (the way is random) |
-| Doors and stairs | Runs at 60 with the same timing as at 30: the wait, the walk through and the screen fade move every refresh (1/60 of a second) |
+| Labyrinth walking | Runs at 60 at the right speed. In the tested section, the "A Check!" prompt and the encounter gauge (the danger orb at the bottom right of the top screen) keep the timing they have at 30, give or take a refresh (1/60 of a second): the prompt moves every refresh, and the gauge moves in 30 FPS steps. The floating cards (the cards drifting in the air) keep their speed after a battle, but at 60 they sometimes drift a different way than at 30 (the way is random). Floors that hurt the party do so once a step and at the same moment as at 30; this was tested with a normal floor changed to a hurting one, not yet on a real one |
+| Doors and stairs | Runs at 60 with the timing it has at 30, within 2 refreshes (a refresh is 1/60 of a second; measured on one door): the wait, the walk through and the screen fade move every refresh |
 | Battles | Run at 60 once the swirl that starts a battle ends. The results screen after a battle (EXP bars, level-up marks, the list of items won) also runs at 60: things move every refresh (1/60 of a second), each part lasts as long as at 30, and button presses land as at 30. Held at 30 while they are up: the window that shows a persona levelling up and the skills it learns, and the tutorial's help pages. The command menu and the list a command opens (skills, items) open and animate in 30 FPS steps with the timing they have at 30 (the Skill list within a refresh), without flicker. Actions, the camera (the target camera too), damage numbers, banners (BOOST too), hit effects, the screen shake, a short white flash, fades and the HP gauge keep the right timing. Music fades and voice lines keep the timing they have at 30, in labyrinths and story scenes too (checked only on voice lines in battles and in one voiced cut scene). The tutorial battle (about 2200 refreshes long) ends on the same refresh as at 30. One Rush battle ends about 5 refreshes late, and its results screen starts within 2 refreshes of when it does at 30. Tested in a recorded session with three battles: the tutorial battle and two Rush battles, with one Rush battle's results screen, and the tutorial battle's from its filled EXP bars on, compared with 30 refresh by refresh. Apart from that Rush battle's few refreshes, everything matches 30 except the navigator's remark after a Rush battle, which comes 7 refreshes early and slides in faster, and two moments in the tutorial battle. Its opening story line types a few letters ahead. A press made right as the command menu opened came a moment too early at 60, so the next press counted instead (at 30, a press a few milliseconds earlier does the same). A level-up with learned skills was tested only by forcing one. Not tested yet: a full item bag, choosing a skill to forget or a sub-persona's EXP bar on the results screen, Persona skills and cut-ins, All-out attacks, navigator support, boss battles started from events, ambushes, escaping, game over, and a party member's page opened during a battle (nothing adjusts that page for 60 yet) |
 | Story scenes | Run at 60 with the timing they have at 30: in labyrinths, in town, and in the game's opening scene (at the school festival, before the first labyrinth). Text types out letter by letter as at 30. Message boxes, choices and the page mark (the small arrow at the end of a message) finish opening and closing within a few refreshes (a refresh is 1/60 of a second) of when they do at 30. The small effect each press on a message plays and a narration text box wiping away move in 30 FPS steps, as at 30. Scene wipes (one kind of screen change) hold each step, without flicker. In labyrinths: text is at most 2 refreshes early; portraits, the screen behind, the bottom-screen buttons and the opening fade keep their timing; 3D models move every refresh. No button press or tap on the bottom-screen buttons is missed, and a press does not skip a page of text. In the tested scene, each scene change comes within 6 refreshes of when it comes at 30. After the last line, the characters and the scene's screen filter fade out as at 30, and you get control back at the same moment, give or take a refresh. In the tested cut scene with voice and subtitles, each subtitle and voice line comes when it does at 30, give or take a refresh. In town: tested on the town scenes of one recorded session. Each message lasts as long as at 30, within about 4 refreshes. A button press right as a text finishes can count differently than at 30. Loading takes real time, so a scene can start up to 10 refreshes (a sixth of a second) earlier. In the three scenes checked refresh by refresh, the picture changes on nearly every refresh, without flicker. In the opening scene, scene changes come within 2 refreshes of when they do at 30. Not tested yet: town scenes later in the game |
 | Town and menus | The town's loading, menus, party formation, shop and save screen run at 60 with the timing they have at 30. So does the menu you open with X inside a labyrinth. Moves in the town's menus finish within about 5 refreshes of when they do at 30 (a refresh is 1/60 of a second), and in the labyrinth menu within 2. Loading takes real time and ends sooner at 60, so a screen that has to load can open up to 9 refreshes sooner (the labyrinth menu: 5 to 6). After each move, the screen looks the same as at 30, except for the paint strokes drifting behind the labyrinth menu, which are random. No flicker was found that 30 doesn't have. In town, most moves show a new picture on nearly every refresh; the save list, its message box and the small pop of a party member's icon when you pick it move in 30 FPS steps, with the right timing. A button press right as a screen opens can count at 60 but not at 30, because the screen opens a little sooner. Still held at 30: the short moment when you leave a labyrinth and the town starts before the labyrinth is gone. Compared with 30 refresh by refresh in town, in two recorded sessions: the town menu and its help page, party formation, the Workshop (the shop: going in, its menu, leaving), saving, and the labyrinth entrance menu with its party screen. Compared the same way in one labyrinth: the menu's Skill, Item (using a healing item too), Equip, Status (switching between team and reserve with L and R too), Formation and System screens, the suspend save question (START) answered with No, and closing the menu. Not tested yet in the labyrinth menu: making a suspend save, using a healing skill, changing equipment or the formation, leaving the labyrinth with an item or skill, and the sub-persona screens. Not tested yet in town: the nurse's office, the Velvet Room, selling, sorting items, the shop's Ask option and any other town screen not named here |
-| 60 FPS option | Not made yet |
+| 60 FPS option | Works in Persona Q if you build the game yourself; there is no download yet. You can [turn it on](#turning-on-60-fps) and off while playing, and the game remembers your choice. While walking in a labyrinth, 59 of 60 refreshes (a refresh is 1/60 of a second) show a new picture with it on, and 29 with it off. Tested on 137 recorded sections of play, once at 60 and once with the option switched off halfway through each: no crash. A saved state made at 60 loads fine with the option off. On a PC with an RTX 3060 Ti, a labyrinth at 60 FPS and 3x resolution ran at about 170 refreshes a second in a test without a game window (60 are needed). Not tested yet: slower PCs |
 
 *Persona Q: Shadow of the Labyrinth* and *Persona Q2: New Cinema Labyrinth* (Nintendo 3DS, US) running natively on
 PC. The game's code is recompiled to native code on your computer by [3dsrecomp](https://github.com/fearkov/3dsrecomp),
@@ -47,19 +49,42 @@ game files, keys or code generated from the game here: the code is generated on 
 
 ## Building
 
-Windows, with Rust 1.95 or newer and LLVM (`clang` and `llvm-ar`):
+You need Windows, Git, Rust 1.95 or newer and LLVM (`clang` and `llvm-ar`). Type these commands in PowerShell. They
+build Persona Q with the 60 FPS option, and the last one starts the game:
 
 ```powershell
 git clone --recurse-submodules https://github.com/vVKamiVv/New-Persona-3D
 cd New-Persona-3D\external\3dsrecomp; cargo build --release
 $env:CC = "clang"; $env:AR = "llvm-ar"
-.\target\release\3dsrecomp.exe port "<your game>.3ds" ..\..\build\personaq --name personaq --zakuro ..\zakuro
+.\target\release\3dsrecomp.exe port "<your game>.3ds" ..\..\build\personaq --name personaq --zakuro ..\zakuro --overrides ..\..\overrides\persona-q
 cd ..\..\build\personaq; cargo build --release
 .\target\release\personaq.exe "<your game>.3ds"
 ```
 
-The first step takes about 5 to 10 minutes per game. Don't share what it makes: it is built from your copy of the
-game.
+The `port` command turns your copy of the game into code for your PC. For Persona Q it took about 2 and a half minutes
+on the test PC; allow up to 10 minutes. Don't share what these commands make: it is built from your copy of the game.
+
+- **`--overrides`** adds this project's timing code, which 60 FPS needs. It is only for the US version of Persona Q.
+- **For Persona Q2**, leave out `--overrides ..\..\overrides\persona-q` and write `personaq2` wherever the commands say
+  `personaq`.
+- **If you built Persona Q before the 60 FPS option existed**, build it again. Open PowerShell in the folder that
+  holds `New-Persona-3D`. Run `git -C New-Persona-3D pull --recurse-submodules` instead of the `git clone` line, then
+  the other commands as above.
+
+### Turning on 60 FPS
+
+1. Start Persona Q and press Esc. A menu opens over the game.
+2. Click **Cheats**.
+3. Under **Enhancements**, tick **60 FPS**. It takes effect at once.
+4. Press Esc again to go back to the game.
+
+You do this once: the choice is saved for the next time you play. Untick the box to go back to 30 FPS. Some parts of the
+game stay at 30 FPS for now; the table at the top lists them.
+
+- If the game was built without `--overrides`, ticking the box does nothing.
+- The FPS counter shows 60 with the option on or off, because it counts screen refreshes, not the game's own updates.
+- "Frame interpolation" in the settings is something else: it draws made-up in-between pictures. You don't need it for
+  60 FPS.
 
 ## Credits
 
