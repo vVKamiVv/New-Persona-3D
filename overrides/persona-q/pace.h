@@ -4,10 +4,10 @@
 #include <string.h>
 #include "overrides.h"
 
-/* does Zakuro signal vblanks twice a refresh (ZAKURO_DOUBLE_VBLANK) */
-int pace_doubled(void);
+/* is 60 FPS asked for (frame.c reads it at the end of each update) */
+extern int pace_on;
 
-/* is the game updating at 60 Hz: vblanks doubled and not held at 30 Hz by pace_hold */
+/* is the game updating at 60 Hz: asked for and not held at 30 Hz by pace_hold */
 int pace_sixty(void);
 
 /* holds the game at 30 Hz updates (on) or lets it update every refresh again (off) */

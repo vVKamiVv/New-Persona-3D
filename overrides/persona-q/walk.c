@@ -9,13 +9,26 @@
    the word at 0x00501010 points to) and 3 per heading (+0x3B0): x, then z.
    At 60 Hz every update is half of one: half the amount, and the count runs to twice the updates. The count is not
    held to 30 Hz values like others here: 0x001B2738 and 0x001D8770 act once when it is exactly 1 (the step that
-   sets the labyrinth's objects moving), and a held count would be 1 for two updates. Nothing reads it as a range. */
+   sets the labyrinth's objects moving), and a held count would be 1 for two updates. A damage floor hurts the party
+   when it is exactly the byte HURTS_AT (0x001D8914), so that is in the count's units too. Nothing reads it as a range.
+   HALVES says which of the two the count is in, for when 60 FPS is turned on or off, or a state saved at the other
+   rate is loaded, in the middle of a step. */
+#define HALVES 0x0065BFF8 /* unused by the game, like the option's word after it (frame.c) */
+#define HURTS_AT 0x004FF5D8 /* 5, or 1 in the short step, set as a step starts (0x00305330) */
+
 RECOMP_OVERRIDE(0x001BA7F0) {
-    if (!pace_sixty())
-        TAIL_CALL(RECOMP_ORIGINAL(0x001BA7F0));
-    uint32_t walker = ctx->r[0];
+    uint32_t walker = ctx->r[0], sixty = (uint32_t)pace_sixty();
     int halves = pace_steps();
     int updates = mem_read8(ctx, walker + 0x1C3A) == 1 ? 6 : 16;
+    if (mem_read32(ctx, HALVES) != sixty) {
+        /* down, but not from 1 to 0: the count would be 1 twice */
+        uint32_t counted = mem_read32(ctx, walker + 0x3C0);
+        mem_write32(ctx, walker + 0x3C0, sixty ? counted * 2 : counted > 1 ? counted / 2 : counted);
+        mem_write32(ctx, HALVES, sixty);
+    }
+    mem_write8(ctx, HURTS_AT, (uint8_t)((updates == 6 ? 1 : 5) * halves));
+    if (!sixty)
+        TAIL_CALL(RECOMP_ORIGINAL(0x001BA7F0));
     uint32_t facing = mem_read8(ctx, mem_read32(ctx, 0x00501010));
     uint32_t row = 0x004FF96C + facing * 18 + mem_read32(ctx, walker + 0x3B0) * 3;
     float x = (float)(int8_t)mem_read8(ctx, row), z = (float)(int8_t)mem_read8(ctx, row + 1);

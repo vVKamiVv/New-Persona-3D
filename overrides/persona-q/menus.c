@@ -125,7 +125,7 @@ RECOMP_OVERRIDE(0x001034AC) {
 RECOMP_OVERRIDE(0x00338840) {
     uint32_t task = mem_read32(ctx, TASKS + 0x2C);
     uint32_t node = ctx->r[1], last = mem_read32(ctx, node + 4);
-    int taken = !pace_menu || !pace_doubled() || queued_update != update_count(ctx) || !task || is_core(ctx, task);
+    int taken = !pace_menu || !pace_on || queued_update != update_count(ctx) || !task || is_core(ctx, task);
     for (unsigned i = 0; !taken && i < queued_count; i++)
         taken = queue[i].node == node;
     if (!taken) {

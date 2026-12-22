@@ -2,17 +2,21 @@
 
    The game ends each update in 0x001025D8: it waits for a vblank, then for more until the vblanks since the last
    update (+0xC64 in the graphics block at [0x00589250], counted by the vblank callback 0x00109A1C) reach +0xC68,
-   set once at start (1: two vblanks an update, 30 Hz). With vblanks doubled (ZAKURO_DOUBLE_VBLANK) that is an
-   update a refresh.
+   set once at start (1: two vblanks an update, 30 Hz). At 0 that is an update a refresh.
 
-   Battles and scene changes count waits, motions, camera moves and their menus in updates
-   all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
-   they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
-   30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c), story events
-   (events.c), menus (menus.c) and battles (battle.c) with their results screen (results.c) update every
-   refresh. */
+   Zakuro's 60 FPS enhancement asks for that by a 1 in OPTION, the last word of the game's memory after its variables
+   (they end at 0x0065B7A8), which nothing in the game uses. It is read at the end of each update, so 60 FPS can be
+   turned on and off as the game runs.
+
+   Battles and scene changes count waits, motions, camera moves and their menus in updates all through their tasks,
+   and those tasks also draw, so they can't sit out updates. Until each of those is paced, they keep two refreshes an
+   update, and the other overrides act as at 30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors
+   and stairs (walk.c), story events (events.c), menus (menus.c) and battles (battle.c) with their results screen
+   (results.c) update every refresh. */
 #include <stdlib.h>
 #include "pace.h"
+
+#define OPTION 0x0065BFFC
 
 /* the party in the labyrinth (0x001B7B8C, the state halfword at [+0x38] of its task): 4 while the player walks and
    turns, others for doors and the like (paced in walk.c), held otherwise */
@@ -84,11 +88,8 @@ static int held_scene(Context *ctx, int hold_battles) {
 }
 
 RECOMP_OVERRIDE(0x001025D8) {
-    if (pace_doubled()) {
-        static uint32_t interval = UINT32_MAX; /* the game's own +0xC68, read before we change it */
-        uint32_t graphics = mem_read32(ctx, 0x00589250);
-        if (interval == UINT32_MAX)
-            interval = mem_read32(ctx, graphics + 0xC68);
+    pace_on = mem_read32(ctx, OPTION) == 1;
+    if (pace_on) {
         /* testing: PQ_HOLD=0 holds nothing, PQ_HOLD=1 holds battles too ("battle", the default, doesn't) */
         static int holds = -1;
         if (holds < 0) {
@@ -97,8 +98,9 @@ RECOMP_OVERRIDE(0x001025D8) {
         }
         int held = held_scene(ctx, holds == 1) && holds; /* run even unheld: it sets pace_event, pace_menu */
         pace_hold(held);
-        mem_write32(ctx, graphics + 0xC68, held ? interval * 2 + 1 : interval);
     }
+    /* written at 30 too: a state saved at 60 can be loaded with 60 FPS off */
+    mem_write32(ctx, mem_read32(ctx, 0x00589250) + 0xC68, pace_sixty() ? 0 : 1);
     TAIL_CALL(RECOMP_ORIGINAL(0x001025D8));
 }
 
