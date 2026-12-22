@@ -60,7 +60,9 @@ static int held_scene(Context *ctx, int hold_battles) {
         event |= !strncmp(name, "evt", 3);
         town |= !strncmp(name, "fcl", 3) && strcmp(name, "fclBank");
         maze |= !strcmp(name, "player model proc");
-        menu |= !strncmp(name, "cmp_", 4); /* the menu X opens in a labyrinth (cmp_main, cmp_BG, ...) and a few more */
+        /* the menu X opens in a labyrinth (cmp_main, cmp_BG, ...) and a few more; the party page R opens in a battle,
+           from which A opens a member's (cmp_simple_status) */
+        menu |= !strncmp(name, "cmp_", 4) || !strcmp(name, "btlPartyInfo");
         /* the box about the SD card at the very start, then from the logos through the title and a new game's
            questions, the disclaimer after them, and the names asked for in the opening */
         start |= !strcmp(name, "initDataRead") || !strcmp(name, "logoDrawProc") || !strcmp(name, "GameSequenceProc") ||
@@ -75,7 +77,7 @@ static int held_scene(Context *ctx, int hold_battles) {
                       (!strcmp(name, "dungeon main") && walker_in_door(ctx, task))))
             held = 1;
     }
-    menu &= !battle && !results && !swirl; /* cmp_simple_status, a party member's page, in a paced battle */
+    menu &= !results && !swirl;
     pace_event = event || results || town || menu || start || swirl;
     /* a story event runs at 60 (events.c) wherever it is, with its scene manager. The town's screens
        (fclFestival, fclParty, fcl_shop, ...; fclBank is always there) do too (menus.c), but for the moment the
