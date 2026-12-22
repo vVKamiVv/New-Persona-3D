@@ -9,7 +9,7 @@
    all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
    they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
    30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c), story events
-   (events.c), the town's menus (menus.c) and battles (battle.c) with their results screen (results.c) update every
+   (events.c), menus (menus.c) and battles (battle.c) with their results screen (results.c) update every
    refresh. */
 #include <stdlib.h>
 #include "pace.h"
@@ -41,7 +41,7 @@ int pace_event;
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
     int held = 0, battle = 0, results = 0, swirl = 0, help = 0, window = 0, door = through_door(ctx), event = 0,
-        manager = 0, town = 0, maze = 0;
+        manager = 0, town = 0, maze = 0, menu = 0;
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
         for (int i = 0; i < 18; i++)
@@ -56,6 +56,7 @@ static int held_scene(Context *ctx, int hold_battles) {
         event |= !strncmp(name, "evt", 3);
         town |= !strncmp(name, "fcl", 3) && strcmp(name, "fclBank");
         maze |= !strcmp(name, "player model proc");
+        menu |= !strncmp(name, "cmp_", 4); /* the menu X opens in a labyrinth (cmp_main, cmp_BG, ...) and a few more */
         swirl |= !strncmp(name, "shdEnc", 6);
         help |= !strcmp(name, "fntMsgWindowSystem");
         window |= !strncmp(name, "shdPersona", 10);
@@ -67,12 +68,13 @@ static int held_scene(Context *ctx, int hold_battles) {
                       (!strcmp(name, "dungeon main") && walker_in_door(ctx, task))))
             held = 1;
     }
-    pace_event = event || results || town;
+    menu &= !battle && !results; /* cmp_simple_status, a party member's page in a battle: the battle is paced */
+    pace_event = event || results || town || menu;
     /* a story event runs at 60 (events.c) wherever it is, with its scene manager. The town's screens
        (fclFestival, fclParty, fcl_shop, ...; fclBank is always there) do too (menus.c), but for the moment the
        labyrinth just left is still there */
     held |= (manager || (town && maze)) && !event;
-    pace_menu = town && !maze;
+    pace_menu = (town && !maze) || menu;
     /* a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it, but while a
        help window is up (the tutorial's pages: at 60 it opened 3 refreshes sooner and took a press 30 dropped).
        Its results screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but for the

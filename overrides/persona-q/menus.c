@@ -1,4 +1,4 @@
-/* The town's menus at 60 Hz: the town menu, party screens, shops, the save screen.
+/* The menus at 60 Hz: the town menu, party screens, shops, the save screen, and the menu X opens in a labyrinth.
 
    Each of these screens is a task that moves a state on once an update and queues draws (0x00338840 puts a node on a
    layer: function +8, its block +0x10), and the draws, run by drawTask at the end of the update, count their moves in
@@ -20,17 +20,21 @@ static uint32_t update_count(Context *ctx) { return mem_read32(ctx, mem_read32(c
 
 static int menu_extra(Context *ctx) { return pace_menu && pace_extra(ctx); }
 
-/* the game's own tasks and the events' (events.c), which run every update */
+/* the game's own tasks, the events' (events.c) and the labyrinths' (most paced in walk.c, ui.c, effects.c), which run
+   every update */
 static int is_core(Context *ctx, uint32_t task) {
     static const char *const names[] = {
         "drawTaskClear", "mainDraw",      "effect_epl", "touch debug", "applet",    "fadeCalc", "fclBank",
         "fontMan",       "CalcMsgMng",    "itfBacklogDraw", "itfMsgEffect", "bustup", "MsgAssist", "gsManager",
-        "map_main",      "drawTask",      "sequence observer",
+        "map_main",      "drawTask",      "sequence observer", "player model proc", "ItemPoint Draw", "Abtn_calc_proc",
+        "fldSkillIconProc", "dg_enemy_appear",
     };
     char name[19];
     for (int i = 0; i < 18; i++)
         name[i] = (char)mem_read8(ctx, task + (uint32_t)i);
     name[18] = 0;
+    if (!strncmp(name, "dungeon ", 8) || !strncmp(name, "Dg", 2)) /* a labyrinth's, behind its menu */
+        return 1;
     if (!strncmp(name, "evt", 3))
         return strncmp(name, "evtFieldR", 9) != 0; /* evtFieldResourceLoad loads a step an update */
     for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -172,6 +176,17 @@ static void keep_save_list(Context *ctx, uint32_t block) {
     }
 }
 
+/* the menus' tasks' own blocks: a draw may be given none and work on its task's (0x001AC530, the labyrinth menu's), or
+   draw another task's (cmpMiscPlayerPanel, the party member shown beside a list, which queues nothing itself) */
+static void keep_tasks(Context *ctx) {
+    uint32_t task = mem_read32(ctx, TASKS + 0x18);
+    for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
+        uint32_t block = mem_read32(ctx, task + 0x38);
+        if (!is_core(ctx, task))
+            keep(ctx, block, block_size(ctx, block), 1);
+    }
+}
+
 /* writes to, unless a pointer is there or goes there: what a draw loaded or made since stays */
 static void put(Context *ctx, uint32_t address, uint32_t to) {
     uint32_t word = mem_read32(ctx, address);
@@ -246,6 +261,7 @@ RECOMP_OVERRIDE(0x0010CC10) {
         else if (!is_freed(ctx, block))
             keep(ctx, block, block_size(ctx, block), 1);
     }
+    keep_tasks(ctx);
     TAIL_CALL(RECOMP_ORIGINAL(0x0010CC10));
 }
 
