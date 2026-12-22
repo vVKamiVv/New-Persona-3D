@@ -113,3 +113,14 @@ RECOMP_OVERRIDE(0x0010234C) {
         RETURN_TO(ctx->r[14]);
     TAIL_CALL(RECOMP_ORIGINAL(0x0010234C));
 }
+
+/* The sound update (0x00102DC4 runs it once an update, before the tasks) steps each music and voice slot (256, 0x58
+   bytes each from 0x005E35B0): its fade counts +0x2C up to +0x28, and the music dims (+0x30) by the count +0x38 over
+   10 updates, before a voice line may start (0x002441C4 puts the line off, +0x4C, and it is tried again here), and
+   comes back after it. At 60 all of these took half as long, and a line started and ended up to 12 refreshes early: a
+   battle waits for its last one. It runs on the 30 Hz updates only. */
+RECOMP_OVERRIDE(0x00104038) {
+    if (pace_extra(ctx))
+        RETURN_TO(ctx->r[14]);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00104038));
+}
