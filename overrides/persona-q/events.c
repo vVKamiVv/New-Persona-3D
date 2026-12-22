@@ -16,6 +16,16 @@ static void push_vfp(Context *ctx, int first, int count) {
     push_words(ctx, words, count);
 }
 
+/* calls the guest function at address and gives back 0 whatever it gave: it returns to 0x0010DBE8 (mov r0, #0;
+   pop {r4, r5, r6, pc}), so this holds when the host takes over inside too (code after a call here is skipped then) */
+static uint32_t call_then_0(Context *ctx, uint32_t address) {
+    const uint32_t words[] = {ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[14]};
+    push_words(ctx, words, 4);
+    if (pace_call(ctx, address, 0x0010DBE8) == RECOMP_STOPPED)
+        return RECOMP_STOPPED;
+    return pace_jump(ctx, 0x0010DBE8);
+}
+
 /* Messages (task "CalcMsgMng"): copies a flag (0x0011AA28), steps each message window (list at [0x005FDC74 + 0xC],
    next +4, window +0xC, by 0x00115E48), then queues their draw (0x00119320). A window's step lays out a message's
    text when it starts or turns a page (0x00132F34), counts how long a page is up and its auto wait, and has its
@@ -208,6 +218,54 @@ RECOMP_OVERRIDE(0x0010DBB0) {
         span_count += count;
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x0010DBB0));
+}
+
+/* A window's step (0x00115E48) asks its layout whether it is done opening (0x00139E44, handler command 4) or closing
+   (0x00139FB0, 6), its choices opening (0x00139E24, 0xC) or closing (0x00139FA0, 0xE) and the page mark appearing
+   (0x0013A0B8, 0x11) or leaving (0x0013A0D8, 0x13), and moves its state on when it is. A state moved on by an extra
+   update is not put back above, so each box was a 30 Hz update short: it typed, and the script went on, that much
+   early. On the extra updates the answer is always "not yet". An opening layout still steps and draws then. Asking
+   a closing one makes its closing effect (a drawTask job, effects.c) and is done at once, so it would be made twice:
+   the window draws as still open instead (the command before the closing one: 5, 0xD, 0x12). */
+static uint32_t layout_not_yet(Context *ctx, uint32_t command) {
+    ctx->r[1] = command;
+    return call_then_0(ctx, 0x00323200);
+}
+
+RECOMP_OVERRIDE(0x00139E44) {
+    if (pace_extra(ctx))
+        return layout_not_yet(ctx, 4);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00139E44));
+}
+
+RECOMP_OVERRIDE(0x00139FB0) {
+    if (pace_extra(ctx))
+        return layout_not_yet(ctx, 5);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00139FB0));
+}
+
+RECOMP_OVERRIDE(0x00139E24) {
+    if (pace_extra(ctx))
+        return layout_not_yet(ctx, 0xC);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00139E24));
+}
+
+RECOMP_OVERRIDE(0x00139FA0) {
+    if (pace_extra(ctx))
+        return layout_not_yet(ctx, 0xD);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00139FA0));
+}
+
+RECOMP_OVERRIDE(0x0013A0B8) {
+    if (pace_extra(ctx))
+        return layout_not_yet(ctx, 0x11);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0013A0B8));
+}
+
+RECOMP_OVERRIDE(0x0013A0D8) {
+    if (pace_extra(ctx))
+        return layout_not_yet(ctx, 0x12);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0013A0D8));
 }
 
 static void put_back_filter(Context *ctx, uint32_t block);
@@ -488,4 +546,15 @@ RECOMP_OVERRIDE(0x00127E50) {
         mem_write16(ctx, c + 0x14, stepped[i].count);
     }
     return back;
+}
+
+/* The bank's own loop (0x00119498, the task) takes the next command off its queue (list at bank + 4, 0x00125DE0: a
+   character's load, change or leaving), starts the fades asked for and removes characters that are gone; a message
+   box waits to open until the queue is empty and no character is loading (0x002B76D0), and sets bit 0 of
+   [bank + 0x10] + 0x284 meanwhile, which the loop clears at its end. At 60 the queue ran twice as fast and boxes opened
+   up to 3 updates early. On the updates a 30 Hz game doesn't have only the characters' step above runs. */
+RECOMP_OVERRIDE(0x00119498) {
+    if (pace_extra(ctx))
+        return call_then_0(ctx, 0x00127E50);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00119498));
 }

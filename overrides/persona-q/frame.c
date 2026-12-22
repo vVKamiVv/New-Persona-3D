@@ -8,7 +8,7 @@
    Battles and scene changes count waits, motions, camera moves and their menus in updates
    all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
    they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
-   30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c), story events there
+   30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c), story events
    (events.c) and battles (battle.c) with their results screen (results.c) update every refresh. */
 #include <stdlib.h>
 #include "pace.h"
@@ -40,20 +40,21 @@ int pace_event;
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
     int held = 0, battle = 0, results = 0, swirl = 0, help = 0, window = 0, door = through_door(ctx), event = 0,
-        manager = 0, labyrinth = 0;
+        manager = 0, town = 0, script = 0;
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
         for (int i = 0; i < 18; i++)
             name[i] = (char)mem_read8(ctx, task + i);
         name[18] = 0;
         /* held: the encounter swirl (shdEncountFade), then BATTLE_MAIN_PROC, BTL_SCRIPT_EVENT, btl player motion,
-           ...; leaving a labyrinth (dungeon_exit). Held but in a labyrinth: story events (evtMain, evtField,
-           evtScene, evtKeyWindow, ...) and the scene changes (gsManager, there from a battle's or event's start to
-           its end and while a place loads, never while the party walks) */
+           ...; leaving a labyrinth (dungeon_exit). Held but in a story event (evtMain, evtField, evtScene,
+           evtKeyWindow, ...): the scene changes (gsManager, there from a battle's or event's start to its end and
+           while a place loads, never while the party walks) */
         battle |= !strncmp(name, "BATTLE", 6);
         results |= !strncmp(name, "BTL_RESULT", 10);
         event |= !strncmp(name, "evt", 3);
-        labyrinth |= !strcmp(name, "dungeon main");
+        script |= !strcmp(name, "evtMain");
+        town |= !strcmp(name, "fclFestival");
         swirl |= !strncmp(name, "shdEnc", 6);
         help |= !strcmp(name, "fntMsgWindowSystem");
         window |= !strncmp(name, "shdPersona", 10);
@@ -66,14 +67,10 @@ static int held_scene(Context *ctx, int hold_battles) {
             held = 1;
     }
     pace_event = event || results;
-    /* testing: PQ_TOWN=1 runs the town as a labyrinth's events */
-    static int town = -1;
-    if (town < 0)
-        town = getenv("PQ_TOWN") && !strcmp(getenv("PQ_TOWN"), "1");
-    labyrinth |= town;
-    /* a story event in a labyrinth runs at 60 (events.c), with its scene manager; the town (its field is an event,
-       evtField) is held */
-    held |= (event && !labyrinth) || (manager && !(event && labyrinth));
+    /* a story event runs at 60 (events.c) wherever it is, with its scene manager. The town (fclFestival) does only
+       while a story scene's script runs: the rest of it (its load, menus, shops, saving) counts updates in its own
+       draws, so it is held, though its field is an event too (evtField, evtScene) */
+    held |= (manager && !event) || (town && !script);
     /* a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it, but while a
        help window is up (the tutorial's pages: at 60 it opened 3 refreshes sooner and took a press 30 dropped).
        Its results screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but for the
