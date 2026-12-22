@@ -122,11 +122,17 @@ static int pointer_like(uint32_t word) {
     return (word >= 0x00100000 && word < 0x00700000) || (word >= 0x08000000 && word < 0x10000000);
 }
 
-/* the window itself also holds flags and ids that change in between: only its counts go back, the wait before a
-   page's text shows (+0x31, counted down by the draw), how long the page has been up (+0x34) and the wait before
-   it turns by itself (+0x3A) */
+/* set in a window's first word when a message is put in it (0x0032F464), until its first step, which takes no press; it
+   stays on a page whose text is all shown (4 of 7) before that step */
+#define MESSAGE_NEW 0x1000000
+
+/* the window itself also holds flags and ids that change in between: only "new" and its counts go back, the wait
+   before a page's text shows (+0x31, counted down by the draw), how long the page has been up (+0x34) and the wait
+   before it turns by itself (+0x3A) */
 static void put_back_window(Context *ctx, const struct span *window) {
     mem_write8(ctx, window->address, (uint8_t)saved_word(window, 0)); /* still typing (3) if it was: see below */
+    mem_write8(ctx, window->address + 3,
+               (uint8_t)(mem_read8(ctx, window->address + 3) | (saved_word(window, 0) & MESSAGE_NEW) >> 24));
     mem_write8(ctx, window->address + 0x31, (uint8_t)(saved_word(window, 0x30) >> 8));
     mem_write32(ctx, window->address + 0x34, saved_word(window, 0x34));
     mem_write16(ctx, window->address + 0x3A, (uint16_t)(saved_word(window, 0x38) >> 16));
@@ -141,9 +147,10 @@ static int window_linked(Context *ctx, uint32_t window) {
     return 0;
 }
 
-/* nothing closed the window, laid out a page or a message in it in between: it is still listed, its first word
-   (state bits) is unchanged but for typing ending, walking its links again finds the same layout data and text nodes, and no pointer in
-   the layout's data changed (that data is the layout's own; the other nodes' links are walked) */
+/* nothing closed the window, laid out a page or a message in it in between: it is still listed with the same message
+   (+0x1C), its first word (state bits) is unchanged but for typing ending and "new" clearing, walking its links again
+   finds the same layout data and text nodes, and no pointer in the layout's data changed (that data is the layout's
+   own; the other nodes' links are walked) */
 static int window_unchanged(Context *ctx, const struct group *group) {
     static struct span now[SAVED_SPANS];
     if (group->first == 0)
@@ -155,6 +162,11 @@ static int window_unchanged(Context *ctx, const struct group *group) {
        up: when that happened on the extra update it is put back too, so typing ends at the 30 Hz moment and a press
        there shows the rest of the text instead of ending the message */
     uint32_t state_was = saved_word(window, 0), state_is = mem_read32(ctx, window->address);
+    if (mem_read32(ctx, window->address + 0x1C) != saved_word(window, 0x1C))
+        return 0; /* another message */
+    if ((state_is & MESSAGE_NEW) && (state_was & 7) != 4)
+        return 0; /* a message put in it since, or a window that waited (0x00115E48): nothing to put back */
+    state_was &= state_is | ~MESSAGE_NEW; /* its first step in between is fine */
     if (state_was != state_is && !((state_was ^ state_is) == 7 && (state_was & 7) == 3))
         return 0;
     int layout, count = list_window(ctx, window->address, now, SAVED_SPANS, &layout);
@@ -218,6 +230,16 @@ RECOMP_OVERRIDE(0x0010DBB0) {
         span_count += count;
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x0010DBB0));
+}
+
+/* A message put in a closed or closing window (0x0032F464, mostly after this task in an update) sets it opening (0x100
+   of 0x300), its text waiting (2 of 7), and new. On an extra update its first step would clear "new" and take the
+   layout's first opening step, which can't always be put back (a banner's makes an object), so the box opened a 30 Hz
+   update short. It waits for the next update instead. Nothing of the window shows yet. */
+RECOMP_OVERRIDE(0x00115E48) {
+    if (pace_extra(ctx) && (mem_read32(ctx, ctx->r[0]) & (MESSAGE_NEW | 0x307)) == (MESSAGE_NEW | 0x102))
+        RETURN_TO(ctx->r[14]);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00115E48));
 }
 
 /* A window's step (0x00115E48) asks its layout whether it is done opening (0x00139E44, handler command 4) or closing
@@ -598,4 +620,20 @@ RECOMP_OVERRIDE(0x004345D0) {
     if (pace_extra(ctx))
         return sit_out(ctx);
     TAIL_CALL(RECOMP_ORIGINAL(0x004345D0));
+}
+
+/* A party member's or the navigator's remark (a banner at the top, with a voice). In a labyrinth task "field chara
+   report" (0x001B38EC) starts its script, which queues the message, and "MsgAssist" (0x00108CDC) takes the queue on a
+   step an update: loads the face, makes the window, waits for it to close. Stepped on every update, they had the banner
+   up to 10 refreshes early at 60. Neither task draws, so both run on the 30 Hz updates only. */
+RECOMP_OVERRIDE(0x001B38EC) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x001B38EC));
+}
+
+RECOMP_OVERRIDE(0x00108CDC) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00108CDC));
 }
