@@ -289,9 +289,9 @@ RECOMP_OVERRIDE(0x00247288) {
 
 /* 0x001037B8 reads the buttons once an update (pad 0 at 0x006146A0): held +0x28, newly pressed +0x24 (held now and not
    at the last read, kept at +0x38), the same with key repeat +0x2C (repeat counts +0x160 by update), released +0x30.
-   In a battle ([0x004FA228] set), its results, a story event or the town (pace_event), on the updates a 30 Hz game
-   doesn't have it sits out and leaves no press, repeat or release: a button pressed then shows as pressed at the next
-   read, as on a 30 Hz game, so menus that move at the 30 Hz moments miss nothing and repeat at the 30 Hz pace. */
+   In a battle ([0x004FA228] set), its results, a story event, the town or a menu (pace_event), on the updates a 30 Hz
+   game doesn't have it sits out and leaves no press, repeat or release: a button pressed then shows as pressed at the
+   next read, as on a 30 Hz game, so menus that move at the 30 Hz moments miss nothing and repeat at the 30 Hz pace. */
 RECOMP_OVERRIDE(0x001037B8) {
     if (pace_extra(ctx) && (mem_read32(ctx, 0x004FA228) || pace_event)) {
         mem_write32(ctx, 0x006146A0 + 0x24, 0);
@@ -304,7 +304,7 @@ RECOMP_OVERRIDE(0x001037B8) {
 
 /* 0x00103DFC reads the touch screen once an update (0x00614AD0): touching +4, down +0x10 and the last read's down
    +0x11 (a release is +0x11 without +0x10), a new touch or its repeat +0x12 (the first read of a touch, then again
-   once +0x14, its count of reads, passes +0x18 and every +0x1C after). In a battle, its results or a story event it
+   once +0x14, its count of reads, passes +0x18 and every +0x1C after). In a battle or with pace_event set it
    sits out the updates a 30 Hz game doesn't have, as the buttons do, and leaves no new touch or release: a tap begun
    or ended then is seen at the next read, so the bottom screen's buttons in an event, which take touches on 30 Hz
    updates only, miss none (at 60 a tap there was lost whenever it began on an extra update). */
