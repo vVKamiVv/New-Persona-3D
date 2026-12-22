@@ -1,6 +1,6 @@
-/* The menus at 60 Hz: the town menu, party screens, shops, the save screen, the menu X opens in a labyrinth, and
-   the start screens (logos, title, a new game's questions), and the results screen while a persona's window is up
-   on it (a level up, a new skill).
+/* The menus at 60 Hz: the town menu, party screens, shops, the save screen, the menu X opens in a labyrinth, the party
+   page R opens in a battle, the start screens (logos, title, a new game's questions), and the results screen while a
+   persona's window is up on it (a level up, a new skill).
 
    Each of these screens is a task that moves a state on once an update and queues draws (0x00338840 puts a node on a
    layer: function +8, its block +0x10), and the draws, run by drawTask at the end of the update, count their moves in
@@ -23,8 +23,8 @@ static uint32_t update_count(Context *ctx) { return mem_read32(ctx, mem_read32(c
 
 static int menu_extra(Context *ctx) { return pace_menu && pace_extra(ctx); }
 
-/* the game's own tasks, the events' (events.c) and the labyrinths' (most paced in walk.c, ui.c, effects.c), which run
-   every update */
+/* the game's own tasks, the events' (events.c), the labyrinths' (most paced in walk.c, ui.c, effects.c) and a battle's
+   (battle.c) but for its party page, which run every update */
 static int is_core(Context *ctx, uint32_t task) {
     static const char *const names[] = {
         "drawTaskClear", "mainDraw",      "effect_epl", "touch debug", "applet",    "fadeCalc", "fclBank",
@@ -38,6 +38,10 @@ static int is_core(Context *ctx, uint32_t task) {
     name[18] = 0;
     if (!strncmp(name, "dungeon ", 8) || !strncmp(name, "Dg", 2)) /* a labyrinth's, behind its menu */
         return 1;
+    if (!strncmp(name, "BATTLE", 6) || !strncmp(name, "BTL_", 4)) /* behind the party page */
+        return strncmp(name, "BTL_RESULT", 10) != 0;
+    if (!strncmp(name, "btl", 3))
+        return strcmp(name, "btlPartyInfo") != 0;
     if (!strncmp(name, "evt", 3))
         return strncmp(name, "evtFieldR", 9) != 0; /* evtFieldResourceLoad loads a step an update */
     for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
