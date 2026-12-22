@@ -18,8 +18,8 @@ void pace_hold(int on);
    screen are then read on the 30 Hz updates only (battle.c) */
 extern int pace_event;
 
-/* set while the town's menus, the labyrinth's or the start screens run (frame.c): their tasks sit out the extra
-   updates, which draw them half a step on (menus.c) */
+/* set while the town's menus, the labyrinth's, the start screens or a persona's window on the results screen run
+   (frame.c): their tasks sit out the extra updates, which draw them half a step on (menus.c) */
 extern int pace_menu;
 
 /* the tasks and their draws have run (menus.c) */

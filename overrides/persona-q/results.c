@@ -7,7 +7,8 @@
 
    On the updates a 30 Hz game doesn't have, no count or phase moves: each task goes straight to where it queues its
    draw, with what moves put halfway to where the next 30 Hz update takes it. Those values are put back before any of
-   these tasks runs again, so the 30 Hz updates go on unchanged. */
+   these tasks runs again, so the 30 Hz updates go on unchanged. While a persona's window is up on the screen
+   (pace_menu), menus.c paces all of it instead: these tasks then don't run on those updates. */
 #include <math.h>
 #include "pace.h"
 

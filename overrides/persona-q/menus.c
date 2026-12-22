@@ -1,5 +1,6 @@
 /* The menus at 60 Hz: the town menu, party screens, shops, the save screen, the menu X opens in a labyrinth, and
-   the start screens (logos, title, a new game's questions).
+   the start screens (logos, title, a new game's questions), and the results screen while a persona's window is up
+   on it (a level up, a new skill).
 
    Each of these screens is a task that moves a state on once an update and queues draws (0x00338840 puts a node on a
    layer: function +8, its block +0x10), and the draws, run by drawTask at the end of the update, count their moves in
@@ -10,6 +11,7 @@
    - the blocks are put back once they have run.
    This goes for every task but the game's own (is_core), so for screens not listed here too. frame.c says when
    (pace_menu). */
+#include <math.h>
 #include "pace.h"
 
 int pace_menu;
@@ -221,6 +223,12 @@ static struct ease {
 static unsigned eases_count[2], eases_next, last_eases;
 static int drawing;
 
+/* the sounds the last update's draws started */
+static struct sound {
+    uint32_t bank, cue;
+} sounds[32];
+static unsigned sounds_count;
+
 static const struct ease *next_ease(const struct ease *list, unsigned count, uint32_t from) {
     for (unsigned i = eases_next; i < count; i++)
         if (list[i].from == from) {
@@ -252,7 +260,7 @@ RECOMP_OVERRIDE(0x0010CC10) {
     drawn_update = update;
     last_eases ^= 1;
     eases_count[last_eases] = 0;
-    kept_count = kept_words = 0;
+    kept_count = kept_words = sounds_count = 0;
     for (unsigned i = 0; i < queued_count; i++) {
         for (uint32_t w = 0; w < 5; w++)
             queue[i].words[w] = mem_read32(ctx, queue[i].node + 8 + 4 * w);
@@ -276,6 +284,21 @@ void pace_menu_end(Context *ctx) {
         for (uint32_t w = 0; kept[k].block && !is_gone(ctx, k) && w < kept[k].size / 4; w++)
             put(ctx, kept[k].block + 4 * w, after[at + w]);
     put_back = 0;
+}
+
+/* Starts a sound (r0 the bank, r1 the cue; gives back 0, or -1 if it can't). Some draws do at a set count of theirs, so
+   drawn again from before they would a second time: that one is skipped. */
+RECOMP_OVERRIDE(0x0031A6E0) {
+    unsigned i = 0;
+    while (i < sounds_count && (sounds[i].bank != ctx->r[0] || sounds[i].cue != ctx->r[1]))
+        i++;
+    if (drawing && !pace_extra(ctx) && i == sounds_count && i < sizeof sounds / sizeof sounds[0])
+        sounds[sounds_count++] = (struct sound){ctx->r[0], ctx->r[1]};
+    if (drawing && pace_extra(ctx) && i < sounds_count) {
+        ctx->r[0] = 0;
+        RETURN_TO(ctx->r[14]);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x0031A6E0));
 }
 
 /* the count to ease by: for the same count again on an extra update, half a step further */
@@ -302,20 +325,47 @@ RECOMP_OVERRIDE(0x002F66FC) {
     TAIL_CALL(RECOMP_ORIGINAL(0x002F66FC));
 }
 
+/* the game's other ease by a count: r0 the count, r1 and r2 the start and the end, r3 the kind */
+RECOMP_OVERRIDE(0x0028D590) {
+    float count = (float)(int32_t)ctx->r[0], half = pace_menu_count(ctx, count);
+    if (half != count) {
+        ctx->r[0] = (uint32_t)(int32_t)(2.0f * half);
+        ctx->r[1] *= 2;
+        ctx->r[2] *= 2;
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x0028D590));
+}
+
+/* whether a word is in a block drawn again and as it was put back: a draw that changes it does so once, even when it
+   runs twice for one call (see 0x00338840) */
+static int is_put_back(Context *ctx, uint32_t address) {
+    for (unsigned k = 0, at = 0; put_back && k < kept_count; at += kept[k++].size / 4)
+        if (kept[k].block && address >= kept[k].block && address < kept[k].block + kept[k].size)
+            return mem_read32(ctx, address) == before[at + (address - kept[k].block) / 4];
+    return 0;
+}
+
 /* The party icons' moves (r0): from +0 to +8 by the count +0x18, one up a draw, of +0x1A. In a block drawn again, half
    a count more: both doubled, and put back with the block. */
 RECOMP_OVERRIDE(0x003C4114) {
     uint32_t move = ctx->r[0];
     int count = (int16_t)mem_read16(ctx, move + 0x18), length = (int16_t)mem_read16(ctx, move + 0x1A);
-    int moves = put_back && count < length && length < 0x4000;
-    for (unsigned k = 0, at = 0; moves && k < kept_count; at += kept[k++].size / 4) {
-        if (move < kept[k].block || move + 0x1C > kept[k].block + kept[k].size)
-            continue;
-        if (mem_read32(ctx, move + 0x18) != before[at + (move + 0x18 - kept[k].block) / 4])
-            break; /* doubled already (see 0x00338840) */
+    if (put_back && count < length && length < 0x4000 && is_put_back(ctx, move + 0x18)) {
         mem_write16(ctx, move + 0x18, (uint16_t)(count + 1 < length ? 2 * count + 2 : 2 * length - 1));
         mem_write16(ctx, move + 0x1A, (uint16_t)(2 * length));
-        break;
     }
     TAIL_CALL(RECOMP_ORIGINAL(0x003C4114));
+}
+
+/* A persona's picture (block [r0 + 0x38]) slides in from x +0x20 to +0x30 over 10 draws by a sine of the count +0x10,
+   one up a draw before it is used. Drawn again, it starts from where the same count takes it half a count further;
+   put back with the block. */
+RECOMP_OVERRIDE(0x003C5318) {
+    uint32_t block = mem_read32(ctx, ctx->r[0] + 0x38), count = put_back ? mem_read32(ctx, block + 0x10) : 10;
+    if (count < 9 && is_put_back(ctx, block + 0x20)) {
+        float from = pace_readf(ctx, block + 0x20), to = pace_readf(ctx, block + 0x30);
+        float now = sinf(0.157079633f * (float)(count + 1)), half = sinf(0.157079633f * ((float)count + 1.5f));
+        pace_writef(ctx, block + 0x20, to + (from - to) * (1.0f - half) / (1.0f - now));
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x003C5318));
 }
