@@ -82,13 +82,13 @@ static int held_scene(Context *ctx, int hold_battles) {
        (fclFestival, fclParty, fcl_shop, ...; fclBank is always there) do too (menus.c), but for the moment the
        labyrinth just left is still there */
     held |= (manager || (town && maze)) && !event;
-    pace_menu = (town && !maze) || menu || start;
+    pace_menu = (town && !maze) || menu || start || (results && window);
     /* a battle runs at 60 from the encounter swirl on (swirl.c), whatever scene changes run around it, but while a
        help window is up (the tutorial's pages: at 60 it opened 3 refreshes sooner and took a press 30 dropped).
-       Its results screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but for the
-       persona windows (made after every battle for a moment, and shown while shdPersonaLvUpSeq runs a persona's level
-       up or new skill; they count in their draws too) */
-    return hold_battles || !(battle || results || swirl) ? held : help || (results && window);
+       Its results screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but while the persona
+       windows are there (made after every battle for a moment, and shown while shdPersonaLvUpSeq runs a persona's level
+       up or new skill; they count in their draws too) all of it is paced in menus.c */
+    return hold_battles || !(battle || results || swirl) ? held : help;
 }
 
 RECOMP_OVERRIDE(0x001025D8) {
