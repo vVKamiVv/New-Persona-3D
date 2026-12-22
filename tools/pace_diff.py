@@ -4,7 +4,8 @@
     python -I tools/pace_diff.py --check
 
 Loads <step>'s state of a play_step.py session twice, once as the game runs (an update every other refresh) and once
-with Zakuro's ZAKURO_DOUBLE_VBLANK (an update every refresh), presses <input> (ZAKURO_INPUT, frames relative to the
+with an update every refresh (Persona Q's 60 FPS option, or Zakuro's ZAKURO_DOUBLE_VBLANK for a game without overrides
+for 60), presses <input> (ZAKURO_INPUT, frames relative to the
 step's end; press at 0 so both runs start together) in both, and dumps the memory the game uses every 2 refreshes
 (--every N: every N, for long runs; each dump is ~19 MiB).
 
@@ -31,7 +32,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from play_step import BOOT, CLOCK, library_for  # noqa: E402
+from play_step import BOOT, CLOCK, library_for, title_of  # noqa: E402
 
 # what the game may use: its own data and its heap, probed for the 1 MiB blocks in use
 # the heap's last MiB, under 0x10000000, is the main thread's stack: reused all the time, not state, so left out
@@ -168,6 +169,7 @@ def watch(session, game, step, end, script, found, folder, starts) -> dict:
     while batches:
         batch = batches.pop()
         ranges = ";".join(f"{f['address'][2:]},4" for f in batch)
+        # the interpreter runs no overrides, so vblanks are doubled here for every game
         extra = {"ZAKURO_DOUBLE_VBLANK": "1", "ZAKURO_WATCH": ranges, "ZAKURO_WATCH_READS": "1",
                  "ZAKURO_WATCH_SHOWN": str(WATCH_SHOWN), "ZAKURO_INPUT": script}
         lines = run(session, game, step, end, extra, [end], [(0x00100000, 4)], folder).splitlines()
@@ -251,7 +253,9 @@ def main() -> None:
     # the test pairs sample k at 60 with sample 2k + 1 at 30, which holds for any spacing
     dumps = list(range(start + every, start + refreshes + 1, every))
     runs = {"30": folder / "30", "60": folder / "60"}
-    for name, extra in (("30", {}), ("60", {"ZAKURO_DOUBLE_VBLANK": "1"})):
+    # with vblanks doubled too, the option would give two updates a refresh
+    sixty = {"ZAKURO_ENHANCE": "60 FPS"} if title_of(game) == 0x0004000000123400 else {"ZAKURO_DOUBLE_VBLANK": "1"}
+    for name, extra in (("30", {}), ("60", sixty)):
         run(session, game, step, dumps[-1], dict(extra, ZAKURO_INPUT=script), dumps, ranges, runs[name])
     # only the words that change in either run, the rest can't be frame-kept and would need gigabytes
     changing = None
