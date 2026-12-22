@@ -124,6 +124,13 @@ RECOMP_OVERRIDE(0x0032BCD0) {
         ctx->r[0] = 2 * ctx->r[0] + 1;
         ctx->r[2] *= 2;
     }
+    /* any draw of the town's menus that eases by it (menus.c) */
+    float count = (float)(int32_t)ctx->r[0], half = pace_menu_count(ctx, count);
+    if (half != count) {
+        ctx->r[0] = (uint32_t)(int32_t)(2.0f * half);
+        ctx->r[1] *= 2;
+        ctx->r[2] *= 2;
+    }
     TAIL_CALL(RECOMP_ORIGINAL(0x0032BCD0));
 }
 
