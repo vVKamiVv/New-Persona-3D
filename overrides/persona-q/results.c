@@ -66,23 +66,6 @@ static float eased(int32_t count, int32_t length) {
     return at <= 0.0f ? 0.0f : at >= 1.0f ? 1.0f : sinf(1.57079633f * at);
 }
 
-/* a function's own prologue: push {r4 .. r<last>, lr}, vpush {d8 ..} (doubles of them), sub sp, sp, #room */
-static void prologue(Context *ctx, int last, int doubles, uint32_t room) {
-    ctx->r[13] -= 4;
-    mem_write32(ctx, ctx->r[13], ctx->r[14]);
-    for (int i = last; i >= 4; i--) {
-        ctx->r[13] -= 4;
-        mem_write32(ctx, ctx->r[13], ctx->r[i]);
-    }
-    for (int i = 15 + 2 * doubles; i >= 16; i--) {
-        uint32_t bits;
-        memcpy(&bits, &ctx->vfp[i], 4);
-        ctx->r[13] -= 4;
-        mem_write32(ctx, ctx->r[13], bits);
-    }
-    ctx->r[13] -= room;
-}
-
 /* BTL_RESULT_PROCESS. The members' models slide in in phase 8 (once byte +0x1D08 is 5) and out in phase 12, to
    +0x1D0C by the count +0x1D0A over 5 updates (the screen shows them an update late, so a refresh sooner than at 30).
    In phases 10 and 11 the draw 0x003534CC also steps the sparkles (3, or 5 when +0x1D10 is 0x20; 20 bytes each from
@@ -111,17 +94,23 @@ RECOMP_OVERRIDE(0x001BE05C) {
             halfway(ctx, sparkle + 0xE, step / 2, 1);
         }
     }
-    prologue(ctx, 10, 0, 0x10);
+    pace_prologue(ctx, 10, 0, 0x10);
     ctx->r[4] = block;
     ctx->r[8] = task;
     return pace_jump(ctx, 0x001BEF0C); /* its draws, from phase 4 */
 }
 
+int pace_half_ease;
+
 /* The list of what was won slides in in phase 20: its draw 0x003534CC (r6 the block) eases by the count +0x1CA0 over
-   5 updates. The extra update's draw asks for half a count more. */
+   5 updates. The extra update's draw asks for half a count more, as the battle's camera moves do by pace_half_ease
+   (battle.c). r2 is not 5 any more when this runs a second time (see 0x00338840 in menus.c). */
 RECOMP_OVERRIDE(0x0032BCD0) {
-    if (ctx->r[14] == 0x00353774 && pace_extra(ctx) && mem_read32(ctx, ctx->r[6]) == 20) {
+    if (pace_half_ease || (ctx->r[14] == 0x00353774 && ctx->r[2] == 5 && pace_extra(ctx) &&
+                           mem_read32(ctx, ctx->r[6]) == 20)) {
+        pace_half_ease = 0;
         ctx->r[0] = 2 * ctx->r[0] + 1;
+        ctx->r[1] *= 2;
         ctx->r[2] *= 2;
     }
     /* any draw of the menus that eases by it (menus.c) */
@@ -162,7 +151,7 @@ RECOMP_OVERRIDE(0x001B81E0) {
         if (phase != 3)
             halfway_f(ctx, shape + 0x18, 1.0f + move * (phase == 7 ? 0.5f : 1.0f));
     }
-    prologue(ctx, 9, 3, 0xC);
+    pace_prologue(ctx, 9, 3, 0xC);
     ctx->r[4] = block;
     return pace_jump(ctx, 0x001B8444); /* its draw */
 }
@@ -190,7 +179,7 @@ RECOMP_OVERRIDE(0x001D4A10) {
         }
         halfway_f(ctx, dot, (height + next) / 2.0f);
     }
-    prologue(ctx, 6, 0, 0);
+    pace_prologue(ctx, 6, 0, 0);
     ctx->r[4] = block;
     return pace_jump(ctx, 0x001D4C08); /* its draw */
 }
@@ -206,7 +195,7 @@ RECOMP_OVERRIDE(0x001D4C68) {
         uint32_t piece = block + 0xFC + 24 * i;
         halfway_f(ctx, piece + 0x10, eased((int16_t)mem_read16(ctx, piece + 0x14), state == 2 ? 10 : 6));
     }
-    prologue(ctx, 8, 1, 0);
+    pace_prologue(ctx, 8, 1, 0);
     ctx->r[4] = block;
     return pace_jump(ctx, 0x001D4D9C); /* its draw */
 }
@@ -261,7 +250,7 @@ RECOMP_OVERRIDE(0x001C33F4) {
             halfway(ctx, bar + 0x3C, (uint32_t)(next < end ? next : end), 0);
         }
     }
-    prologue(ctx, 6, 2, 0);
+    pace_prologue(ctx, 6, 2, 0);
     ctx->r[4] = block;
     return pace_jump(ctx, 0x001C3660); /* its draw, in states 2 to 6 */
 }

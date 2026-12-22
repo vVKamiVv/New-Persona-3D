@@ -11,8 +11,8 @@
    Battles and scene changes count waits, motions, camera moves and their menus in updates all through their tasks,
    and those tasks also draw, so they can't sit out updates. Until each of those is paced, they keep two refreshes an
    update, and the other overrides act as at 30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors
-   and stairs (walk.c), story events (events.c), menus (menus.c) and battles (battle.c) with their results screen
-   (results.c) update every refresh. */
+   and stairs (walk.c), story events (events.c), the start screens and menus (menus.c), and battles (battle.c) with the
+   swirl before them (swirl.c) and their results screen (results.c) update every refresh. */
 #include <stdlib.h>
 #include "pace.h"
 
@@ -45,22 +45,26 @@ int pace_event;
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
     int held = 0, battle = 0, results = 0, swirl = 0, help = 0, window = 0, door = through_door(ctx), event = 0,
-        manager = 0, town = 0, maze = 0, menu = 0;
+        manager = 0, town = 0, maze = 0, menu = 0, start = 0;
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
         for (int i = 0; i < 18; i++)
             name[i] = (char)mem_read8(ctx, task + i);
         name[18] = 0;
-        /* held: the encounter swirl (shdEncountFade), then BATTLE_MAIN_PROC, BTL_SCRIPT_EVENT, btl player motion,
-           ...; leaving a labyrinth (dungeon_exit). Held but in a story event (evtMain, evtField, evtScene,
-           evtKeyWindow, ...): the scene changes (gsManager, there from a battle's or event's start to its end and
-           while a place loads, never while the party walks) */
+        /* held: leaving a labyrinth (dungeon_exit); with PQ_HOLD=1 a battle too, from the swirl (shdEncountFade) on
+           (BATTLE_MAIN_PROC, BTL_SCRIPT_EVENT, btl player motion, ...). Held but in a story event (evtMain, evtField,
+           evtScene, evtKeyWindow, ...): the scene changes (gsManager, there from a battle's or event's start to its end
+           and while a place loads, never while the party walks) */
         battle |= !strncmp(name, "BATTLE", 6);
         results |= !strncmp(name, "BTL_RESULT", 10);
         event |= !strncmp(name, "evt", 3);
         town |= !strncmp(name, "fcl", 3) && strcmp(name, "fclBank");
         maze |= !strcmp(name, "player model proc");
         menu |= !strncmp(name, "cmp_", 4); /* the menu X opens in a labyrinth (cmp_main, cmp_BG, ...) and a few more */
+        /* the box about the SD card at the very start, then from the logos through the title and a new game's
+           questions, the disclaimer after them, and the names asked for in the opening */
+        start |= !strcmp(name, "initDataRead") || !strcmp(name, "logoDrawProc") || !strcmp(name, "GameSequenceProc") ||
+                 !strcmp(name, "fiction") || !strcmp(name, "nameEntryHero");
         swirl |= !strncmp(name, "shdEnc", 6);
         help |= !strcmp(name, "fntMsgWindowSystem");
         window |= !strncmp(name, "shdPersona", 10);
@@ -72,19 +76,19 @@ static int held_scene(Context *ctx, int hold_battles) {
                       (!strcmp(name, "dungeon main") && walker_in_door(ctx, task))))
             held = 1;
     }
-    menu &= !battle && !results; /* cmp_simple_status, a party member's page in a battle: the battle is paced */
-    pace_event = event || results || town || menu;
+    menu &= !battle && !results && !swirl; /* cmp_simple_status, a party member's page, in a paced battle */
+    pace_event = event || results || town || menu || start || swirl;
     /* a story event runs at 60 (events.c) wherever it is, with its scene manager. The town's screens
        (fclFestival, fclParty, fcl_shop, ...; fclBank is always there) do too (menus.c), but for the moment the
        labyrinth just left is still there */
     held |= (manager || (town && maze)) && !event;
-    pace_menu = (town && !maze) || menu;
-    /* a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it, but while a
+    pace_menu = (town && !maze) || menu || start;
+    /* a battle runs at 60 from the encounter swirl on (swirl.c), whatever scene changes run around it, but while a
        help window is up (the tutorial's pages: at 60 it opened 3 refreshes sooner and took a press 30 dropped).
        Its results screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but for the
        persona windows (made after every battle for a moment, and shown while shdPersonaLvUpSeq runs a persona's level
        up or new skill; they count in their draws too) */
-    return hold_battles || swirl || !(battle || results) ? held : help || (results && window);
+    return hold_battles || !(battle || results || swirl) ? held : help || (results && window);
 }
 
 RECOMP_OVERRIDE(0x001025D8) {

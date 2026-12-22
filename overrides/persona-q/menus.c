@@ -1,4 +1,5 @@
-/* The menus at 60 Hz: the town menu, party screens, shops, the save screen, and the menu X opens in a labyrinth.
+/* The menus at 60 Hz: the town menu, party screens, shops, the save screen, the menu X opens in a labyrinth, and
+   the start screens (logos, title, a new game's questions).
 
    Each of these screens is a task that moves a state on once an update and queues draws (0x00338840 puts a node on a
    layer: function +8, its block +0x10), and the draws, run by drawTask at the end of the update, count their moves in
@@ -232,6 +233,8 @@ static const struct ease *next_ease(const struct ease *list, unsigned count, uin
 /* drawTask: runs the layers. Twice for one call changes nothing more (see 0x00338840). */
 RECOMP_OVERRIDE(0x0010CC10) {
     uint32_t update = update_count(ctx);
+    if (!pace_menu)
+        drawn_update = UINT32_MAX; /* the count may have started over by the time menus run again */
     if (!pace_menu || !pace_sixty() || drawn_update == update || put_back == update)
         TAIL_CALL(RECOMP_ORIGINAL(0x0010CC10));
     eases_next = 0;
@@ -267,8 +270,9 @@ RECOMP_OVERRIDE(0x0010CC10) {
 
 void pace_menu_end(Context *ctx) {
     drawing = 0;
-    /* on another update a save state was loaded since */
-    for (unsigned k = 0, at = 0; put_back == update_count(ctx) && k < kept_count; at += kept[k++].size / 4)
+    /* on another update a save state was loaded since; the count itself starts over from 0 with each sequence (the
+       title, a game) */
+    for (unsigned k = 0, at = 0; put_back && put_back == update_count(ctx) && k < kept_count; at += kept[k++].size / 4)
         for (uint32_t w = 0; kept[k].block && !is_gone(ctx, k) && w < kept[k].size / 4; w++)
             put(ctx, kept[k].block + 4 * w, after[at + w]);
     put_back = 0;
