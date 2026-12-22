@@ -13,7 +13,8 @@ int pace_sixty(void);
 /* holds the game at 30 Hz updates (on) or lets it update every refresh again (off) */
 void pace_hold(int on);
 
-/* set while a story event runs (a task named evt*, frame.c) */
+/* set while a story event (a task named evt*) or a battle's results screen runs (frame.c): the buttons and the touch
+   screen are then read on the 30 Hz updates only (battle.c) */
 extern int pace_event;
 
 /* updates per 30 Hz frame: 2 at 60 Hz, else 1 */

@@ -9,7 +9,7 @@
    all through their tasks, and those tasks also draw, so they can't sit out updates. Until each of those is paced,
    they keep two refreshes an update: the interval is doubled while one runs, and the other overrides act as at
    30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors and stairs (walk.c), story events there
-   (events.c) and battles but for their results screen (battle.c) update every refresh. */
+   (events.c) and battles (battle.c) with their results screen (results.c) update every refresh. */
 #include <stdlib.h>
 #include "pace.h"
 
@@ -39,21 +39,24 @@ int pace_event;
 /* the task list (0x00102208 runs it each update): first at [0x0058A368 + 0x18], next at +0x3C, name at +0 */
 static int held_scene(Context *ctx, int hold_battles) {
     uint32_t task = mem_read32(ctx, 0x0058A368 + 0x18);
-    int held = 0, battle = 0, swirl = 0, help = 0, door = through_door(ctx), event = 0, manager = 0, labyrinth = 0;
+    int held = 0, battle = 0, results = 0, swirl = 0, help = 0, window = 0, door = through_door(ctx), event = 0,
+        manager = 0, labyrinth = 0;
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {
         char name[19];
         for (int i = 0; i < 18; i++)
             name[i] = (char)mem_read8(ctx, task + i);
         name[18] = 0;
         /* held: the encounter swirl (shdEncountFade), then BATTLE_MAIN_PROC, BTL_SCRIPT_EVENT, btl player motion,
-           ... and the results (BTL_RESULT_PROCESS); leaving a labyrinth (dungeon_exit). Held but in a labyrinth:
-           story events (evtMain, evtField, evtScene, evtKeyWindow, ...) and the scene changes (gsManager, there
-           from a battle's or event's start to its end and while a place loads, never while the party walks) */
+           ...; leaving a labyrinth (dungeon_exit). Held but in a labyrinth: story events (evtMain, evtField,
+           evtScene, evtKeyWindow, ...) and the scene changes (gsManager, there from a battle's or event's start to
+           its end and while a place loads, never while the party walks) */
         battle |= !strncmp(name, "BATTLE", 6);
+        results |= !strncmp(name, "BTL_RESULT", 10);
         event |= !strncmp(name, "evt", 3);
         labyrinth |= !strcmp(name, "dungeon main");
         swirl |= !strncmp(name, "shdEnc", 6);
         help |= !strcmp(name, "fntMsgWindowSystem");
+        window |= !strncmp(name, "shdPersona", 10);
         if (!strncmp(name, "shdEnc", 6) || !strncmp(name, "BATTLE", 6) || !strncmp(name, "BTL_", 4) ||
             !strncmp(name, "btl", 3) || !strcmp(name, "dungeon_exit"))
             held = 1;
@@ -62,7 +65,7 @@ static int held_scene(Context *ctx, int hold_battles) {
                       (!strcmp(name, "dungeon main") && walker_in_door(ctx, task))))
             held = 1;
     }
-    pace_event = event;
+    pace_event = event || results;
     /* testing: PQ_TOWN=1 runs the town as a labyrinth's events */
     static int town = -1;
     if (town < 0)
@@ -73,9 +76,10 @@ static int held_scene(Context *ctx, int hold_battles) {
     held |= (event && !labyrinth) || (manager && !(event && labyrinth));
     /* a battle runs at 60 once the encounter swirl is over, whatever scene changes run around it, but while a
        help window is up (the tutorial's pages: at 60 it opened 3 refreshes sooner and took a press 30 dropped).
-       Its results screen comes after BATTLE_MAIN_PROC ends and is held by its BTL_ tasks (each of its 2D
-       animations counts and draws in its update) */
-    return hold_battles || swirl || !battle ? held : help;
+       Its results screen (BTL_RESULT_PROCESS, after BATTLE_MAIN_PROC ends) is paced in results.c, but for the
+       persona windows (made after every battle for a moment, and shown while shdPersonaLvUpSeq runs a persona's level
+       up or new skill; they count in their draws too) */
+    return hold_battles || swirl || !(battle || results) ? held : help || (results && window);
 }
 
 RECOMP_OVERRIDE(0x001025D8) {
