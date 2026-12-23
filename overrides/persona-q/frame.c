@@ -132,3 +132,15 @@ RECOMP_OVERRIDE(0x00104038) {
         RETURN_TO(ctx->r[14]);
     TAIL_CALL(RECOMP_ORIGINAL(0x00104038));
 }
+
+/* The file thread (0x0010CC80) takes every file being loaded a step further, sleeps 30 ms, then waits for the signal
+   the game gives once an update, after its wait for the screen: at 30 a step at the start of every update. At 60 the
+   signal had always come by the time it woke, so it stepped every 30 ms, 11% more often and drifting, and loads (and
+   what waits for them, as a speech bubble does for its characters' pictures) ended a 30 Hz update early or late. The
+   signal is given before the 30 Hz updates only (the count still is the extra update's then). 0x0033AAA4 gives it too,
+   while the game stands still for a file: left alone. */
+RECOMP_OVERRIDE(0x001089F0) {
+    if (ctx->r[14] == 0x0010264C && pace_sixty() && !pace_extra(ctx))
+        RETURN_TO(ctx->r[14]);
+    TAIL_CALL(RECOMP_ORIGINAL(0x001089F0));
+}
