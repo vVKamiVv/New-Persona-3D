@@ -65,6 +65,12 @@ static inline uint32_t pace_call(Context *ctx, uint32_t address, uint32_t back) 
     return recomp_call(ctx);
 }
 
+/* leaves the function out, giving back 0: a task goes on, a choice took nothing, the others' callers don't read it */
+static inline uint32_t sit_out(Context *ctx) {
+    ctx->r[0] = 0;
+    RETURN_TO(ctx->r[14]);
+}
+
 /* a function's own prologue: push {r4 .. r<last>, lr}, vpush {d8 ..} (doubles of them), sub sp, sp, #room */
 static inline void pace_prologue(Context *ctx, int last, int doubles, uint32_t room) {
     ctx->r[13] -= 4;

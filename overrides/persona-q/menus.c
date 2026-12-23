@@ -168,17 +168,18 @@ static void keep(Context *ctx, uint32_t block, uint32_t size, int on_heap) {
         before[kept_words++] = mem_read32(ctx, block + 4 * w);
 }
 
-/* the save list (task mcUI): its draw 0x001D2DF4 counts in its block (0x34 bytes, in a pool of its own) and in each
-   entry (flags +0, counts +0x6C and +0x70). [[[block]] + 4] is the first link, a link's next is at +8 and its node at
-   +0xC, which points to its link (+0) and entry (+4). */
-static void keep_save_list(Context *ctx, uint32_t block) {
-    keep(ctx, block, 0x34, 0);
+/* a block made by 0x002F5948 and its entries by 0x002F5924, in a pool of their own (0 for block_size): the save list
+   (task mcUI), whose draw counts in its block and in each entry (flags +0, counts +0x6C and +0x70), and the title
+   (task titleDraw), whose draws count its logo, its picture and its choices in as they come and go. [[[block]] + 4]
+   is the first link, a link's next is at +8 and its node at +0xC, which points to its link (+0) and entry (+4). */
+static void keep_list(Context *ctx, uint32_t block, uint32_t size, uint32_t entry) {
+    keep(ctx, block, size, 0);
     uint32_t link = mem_read32(ctx, mem_read32(ctx, mem_read32(ctx, block)) + 4);
     for (int i = 0; link && i < 100; i++) {
         uint32_t node = mem_read32(ctx, link + 0xC);
         if (!node)
             break;
-        keep(ctx, mem_read32(ctx, node + 4), 0x74, 0);
+        keep(ctx, mem_read32(ctx, node + 4), entry, 0);
         link = mem_read32(ctx, mem_read32(ctx, node) + 8);
     }
 }
@@ -271,8 +272,11 @@ RECOMP_OVERRIDE(0x0010CC10) {
         uint32_t block = queue[i].words[2];
         if (block == queue[i].task) /* a few draws are given their task */
             block = mem_read32(ctx, block + 0x38);
-        if (queue[i].words[0] == 0x001D2DF4)
-            keep_save_list(ctx, block);
+        uint32_t draw = queue[i].words[0];
+        if (draw == 0x001D2DF4)
+            keep_list(ctx, block, 0x34, 0x74); /* the save list */
+        else if (draw == 0x003EB160 || draw == 0x001E6D94 || draw == 0x0021F158)
+            keep_list(ctx, block, 0x44, 0x14); /* the title */
         else if (!is_freed(ctx, block))
             keep(ctx, block, block_size(ctx, block), 1);
     }

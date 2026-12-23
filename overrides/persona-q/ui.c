@@ -180,3 +180,56 @@ RECOMP_OVERRIDE(0x00206A1C) {
     ctx->r[5] = task;
     return pace_jump(ctx, 0x00206A48); /* its draw */
 }
+
+/* The panel with the button hints (the block in r0) slides in (state +4 is 2) and out (3) by the count +8, 0 to 5 and
+   back, from x -110 to -5 (+0x10; then 0), and stays 2 updates between (state 1). Run by 0x0044D1F4 on every update it
+   took 4 refreshes against 8. On the updates a 30 Hz game doesn't have it only slides on half a step. */
+RECOMP_OVERRIDE(0x0036D5A8) {
+    if (!pace_extra(ctx))
+        TAIL_CALL(RECOMP_ORIGINAL(0x0036D5A8));
+    uint32_t panel = ctx->r[0], state = mem_read16(ctx, panel + 4), count = mem_read16(ctx, panel + 8);
+    float at = (float)count + (state == 2 ? 0.5f : -0.5f);
+    if ((state == 2 || state == 3) && count > 0 && count < 5)
+        mem_write32(ctx, panel + 0x10, (uint32_t)(int32_t)(21.0f * at - 110.0f));
+    RETURN_TO(ctx->r[14]);
+}
+
+/* The name of a labyrinth's floor (the block in r1, task "shdDungeonTitleCal"): shown while bit 0 of its flags +0 is
+   set, each draw takes a step by the count +0x10 and adds one to it. It fades and slides in over 15 (x, +0x14, by 6),
+   stays to 0x40, where it may be held (bit 3), then fades and slides out to 0x50, its strip moving off from 0x4B. At 60
+   it went by in 64 refreshes against 126. On the updates a 30 Hz game doesn't have it is drawn half a step back from
+   the count, with the slide's half put back before the next draw. */
+static uint32_t name_block;
+static float name_x, name_half;
+
+RECOMP_OVERRIDE(0x003FB764) {
+    uint32_t name = ctx->r[1], count = mem_read32(ctx, name + 0x10);
+    if (name_block == name && pace_readf(ctx, name + 0x14) == name_half)
+        pace_writef(ctx, name + 0x14, name_x);
+    name_block = 0;
+    if (!pace_extra(ctx) || pace_menu || !(mem_read32(ctx, name) & 1))
+        TAIL_CALL(RECOMP_ORIGINAL(0x003FB764));
+    if (!count)
+        RETURN_TO(ctx->r[14]);
+    if (count < 15 || (count > 0x40 && count < 0x50)) {
+        name_block = name;
+        name_x = pace_readf(ctx, name + 0x14);
+        name_half = name_x + 3.0f;
+        pace_writef(ctx, name + 0x14, name_half);
+    }
+    float at = (float)count - 0.5f, text = at / 15.0f, art = (at - 7.0f) / 7.0f, strip = 0.0f;
+    if (count > 0x40) {
+        at -= 65.0f;
+        text = 1.0f - at / 15.0f;
+        art = 1.0f - at / 7.0f;
+        strip = at > 10.0f ? (at - 10.0f) * 8.0f : 0.0f;
+    }
+    pace_prologue(ctx, 6, 3, 0x10);
+    ctx->r[4] = name;
+    pace_sets(ctx, 2, strip);
+    pace_sets(ctx, 16, text < 0.0f ? 0.0f : text < 1.0f ? text : 1.0f);
+    pace_sets(ctx, 17, art < 0.0f ? 0.0f : art < 1.0f ? art : 1.0f);
+    pace_sets(ctx, 18, 0.0f);
+    pace_sets(ctx, 19, 1.0f);
+    return pace_jump(ctx, 0x003FB8B0); /* the draw, past the step */
+}

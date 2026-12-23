@@ -410,6 +410,114 @@ RECOMP_OVERRIDE(0x001AD87C) {
     return pace_jump(ctx, 0x001ADDF8);
 }
 
+/* Those two draws are a script's fades of the whole screen, to black (0x00396600, state at +0x30 of the block) and to a
+   dim picture (0x003E397C, at +0x40): mode (1 out, 2 in), count, total. Each draws at count / total, then counts one
+   up, and ends the fade at the total, which the script waits for: at 60 they took half as long. On the updates a
+   30 Hz game doesn't have a fade under way draws half a step on (entered where it divides) from a count one lower, so
+   its own counting leaves the count as it was. */
+static int half_fade(Context *ctx, uint32_t block, uint32_t state, int last, uint32_t room, float shade) {
+    uint32_t mode = mem_read32(ctx, block + state);
+    int32_t count = (int32_t)mem_read32(ctx, block + state + 4), total = (int32_t)mem_read32(ctx, block + state + 8);
+    if (!pace_extra(ctx) || !mode || count < 1 || count >= total)
+        return 0;
+    mem_write32(ctx, block + state + 4, (uint32_t)(count - 1));
+    pace_prologue(ctx, last, 1, room);
+    ctx->r[4] = block;
+    ctx->r[5] = (uint32_t)total;
+    float at = (float)count - 0.5f;
+    pace_sets(ctx, 1, mode == 2 ? (float)total - at : at);
+    pace_sets(ctx, 2, shade);
+    pace_sets(ctx, 3, (float)total);
+    pace_sets(ctx, 16, 0.0f);
+    return 1;
+}
+
+RECOMP_OVERRIDE(0x00396600) {
+    if (!half_fade(ctx, ctx->r[0], 0x30, 7, 0x14, 255.0f))
+        TAIL_CALL(RECOMP_ORIGINAL(0x00396600));
+    ctx->r[6] = 1; /* not all black yet */
+    return pace_jump(ctx, 0x00396658);
+}
+
+RECOMP_OVERRIDE(0x003E397C) {
+    if (!half_fade(ctx, ctx->r[0], 0x40, 6, 0x10, 179.0f))
+        TAIL_CALL(RECOMP_ORIGINAL(0x003E397C));
+    return pace_jump(ctx, 0x003E39CC);
+}
+
+/* A board that covers a screen as a place changes (task "shdBlankBoard", 0x0021E1A4, its block at the task's +0x38):
+   once loaded (state +0 is 4) it starts what is asked of it in its flags (+4), and while bit 0x20 is set counts +0x14
+   up to +0x18 to come or +0x1C to go, then queues its draw. On the updates a 30 Hz game doesn't have only the draw is
+   queued, half a step on (stepping every update it took 9 refreshes against 18), and its handler (task
+   "shdBlankBoardHandl"), which asks and looks if it is done on its next update, sits out. In the menus both sit out
+   (menus.c). */
+RECOMP_OVERRIDE(0x0039F03C) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0039F03C));
+}
+
+RECOMP_OVERRIDE(0x0021E1A4) {
+    uint32_t board = mem_read32(ctx, ctx->r[0] + 0x38);
+    if (!pace_extra(ctx) || mem_read32(ctx, board) != 4)
+        TAIL_CALL(RECOMP_ORIGINAL(0x0021E1A4));
+    pace_prologue(ctx, 6, 0, 0);
+    ctx->r[4] = board;
+    return pace_jump(ctx, 0x0021E32C); /* its draw */
+}
+
+/* Its draw (the block in r1) also dims it by a count of its own, +0x20, one step a draw: up to 6 with bit 0x200, or
+   back down with 0x400 too. That is held on those updates. */
+RECOMP_OVERRIDE(0x0039EE94) {
+    uint32_t board = ctx->r[1], flags = mem_read32(ctx, board + 4);
+    if (!pace_extra(ctx) || pace_menu)
+        TAIL_CALL(RECOMP_ORIGINAL(0x0039EE94));
+    if (flags & 0x200)
+        mem_write32(ctx, board + 0x20, mem_read32(ctx, board + 0x20) + (flags & 0x400 ? 1 : -1));
+    float shade = flags & 8 ? 255.0f : 0.0f, count = (float)(int32_t)mem_read32(ctx, board + 0x14);
+    if ((flags & 0x20) && (flags & 0x18)) {
+        float at = (count > 0.0f ? count + 0.5f : 0.0f) /
+                   (float)(int32_t)mem_read32(ctx, board + (flags & 8 ? 0x18 : 0x1C));
+        at = at < 1.0f ? at : 1.0f;
+        shade = 255.0f * (flags & 8 ? at : 1.0f - at);
+    }
+    pace_prologue(ctx, 5, 1, 0x2C);
+    ctx->r[4] = board;
+    ctx->r[0] = flags;
+    ctx->r[1] = (uint32_t)shade;
+    pace_sets(ctx, 0, 1.0f);
+    pace_sets(ctx, 16, 1.0f);
+    return pace_jump(ctx, 0x0039EF30);
+}
+
+/* A story movie (task "movie play", 0x001ECBDC, its block at the task's +0x38) fades in (bit 0 of its flags +0) and
+   out (bit 1) by a count of updates, +0x58, up to its length in seconds times 30. On the updates a 30 Hz game doesn't
+   have one is taken off the count first, so its +1 draws the same step again; it is put back if the task didn't
+   count. */
+static uint32_t movie_block, movie_count, movie_update;
+
+RECOMP_OVERRIDE(0x001ECBDC) {
+    uint32_t movie = mem_read32(ctx, ctx->r[0] + 0x38), update = message_update(ctx);
+    if (movie_block == movie && update - movie_update <= 1 && mem_read32(ctx, movie + 0x58) == movie_count - 1)
+        mem_write32(ctx, movie + 0x58, movie_count);
+    movie_block = 0;
+    if (pace_extra(ctx) && mem_read32(ctx, movie + 8) == 1 && (mem_read32(ctx, movie) & 3)) {
+        movie_block = movie;
+        movie_update = update;
+        movie_count = mem_read32(ctx, movie + 0x58);
+        mem_write32(ctx, movie + 0x58, movie_count - 1);
+    }
+    TAIL_CALL(RECOMP_ORIGINAL(0x001ECBDC));
+}
+
+/* A choice in a message (r0) takes no button for its first 6 updates, counted at +0x5C: only those a 30 Hz game has
+   count (after them the buttons are read on those updates only, battle.c). It gives back 0 for nothing taken. */
+RECOMP_OVERRIDE(0x00131ED8) {
+    if (pace_extra(ctx) && (int16_t)mem_read16(ctx, ctx->r[0] + 0x5C) < 6)
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x00131ED8));
+}
+
 /* evtField ends every update queueing its draw when bit 4 of +4 is set (from 0x001B5D34): only that runs */
 RECOMP_OVERRIDE(0x001B5720) {
     if (!pace_extra(ctx))
@@ -589,12 +697,6 @@ RECOMP_OVERRIDE(0x00119498) {
    sooner, and took a press a 30 Hz game drops. So both tasks run on the 30 Hz updates only, and the files while the
    frame is waited for. */
 #define FRAME_LOAD 0x005A939C
-
-/* gives back 0: from a task, that it goes on; nothing reads it from the others */
-static uint32_t sit_out(Context *ctx) {
-    ctx->r[0] = 0;
-    RETURN_TO(ctx->r[14]);
-}
 
 RECOMP_OVERRIDE(0x00439004) {
     if (pace_extra(ctx))

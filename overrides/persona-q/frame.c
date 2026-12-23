@@ -133,6 +133,21 @@ RECOMP_OVERRIDE(0x00104038) {
     TAIL_CALL(RECOMP_ORIGINAL(0x00104038));
 }
 
+/* Waits counted in updates between one part of the game and the next: 5 before a sequence that ended (the logos, the
+   title, ...) is freed (task "sequence observer", 0x0010A7E0), and 6 before a labyrinth is made (task "dungeon
+   create", 0x0044E540). They sit out the updates a 30 Hz game doesn't have. */
+RECOMP_OVERRIDE(0x0010A7E0) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0010A7E0));
+}
+
+RECOMP_OVERRIDE(0x0044E540) {
+    if (pace_extra(ctx))
+        return sit_out(ctx);
+    TAIL_CALL(RECOMP_ORIGINAL(0x0044E540));
+}
+
 /* The file thread (0x0010CC80) takes every file being loaded a step further, sleeps 30 ms, then waits for the signal
    the game gives once an update, after its wait for the screen: at 30 a step at the start of every update. At 60 the
    signal had always come by the time it woke, so it stepped every 30 ms, 11% more often and drifting, and loads (and

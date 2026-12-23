@@ -512,3 +512,54 @@ RECOMP_OVERRIDE(0x001AB004) {
     ctx->r[5] = task;
     return pace_jump(ctx, 0x001AB134); /* its draw */
 }
+
+/* The draw of what a hit shows by its target (the block in r1) steps the WEAK and CRITICAL stamp once a draw, by the
+   state +0x3A: 0 starts it, 1 shrinks it (scale +0x40 by 0.2, alpha +0x38 by 0x2A), 2 grows it by 0.1, 3 shrinks it by
+   0.1, 4 waits 6 (+0x3C), 5 is none; a flash (+0x39) fades by 0x33. At 60 the wait took 6 refreshes against 12. On
+   the updates a 30 Hz game doesn't have it is drawn half a step on, in state 4, which only draws, and put back before
+   the next draw. */
+static struct stamp {
+    uint32_t block, update, was[3], left[3]; /* +0x38 to +0x43: before the extra update's draw, and as set for it */
+} stamps[16];
+
+RECOMP_OVERRIDE(0x004455AC) {
+    uint32_t block = ctx->r[1], update = update_count(ctx);
+    struct stamp *stamp = NULL, *free = NULL;
+    for (int i = 0; i < 16; i++) {
+        if (stamps[i].block == block)
+            stamp = &stamps[i];
+        else if (!free && (!stamps[i].block || stamps[i].update != update))
+            free = &stamps[i];
+    }
+    if (stamp && stamp->update != update) {
+        /* the draw takes from the flash and counts in state 4; anything else is a new stamp */
+        if (mem_read8(ctx, block + 0x3A) == (uint8_t)(stamp->left[0] >> 16) &&
+            mem_read32(ctx, block + 0x40) == stamp->left[2])
+            for (uint32_t w = 0; w < 3; w++)
+                mem_write32(ctx, block + 0x38 + 4 * w, stamp->was[w]);
+        stamp->block = 0;
+        free = stamp;
+        stamp = NULL;
+    }
+    uint32_t state = mem_read8(ctx, block + 0x3A);
+    if (!pace_extra(ctx) || stamp || !free || state > 4 || !(mem_read16(ctx, block + 4) & 0xD00) ||
+        !mem_read8(ctx, block + 0x1E)) /* as the draw itself tests for one */
+        TAIL_CALL(RECOMP_ORIGINAL(0x004455AC));
+    stamp = free;
+    stamp->block = block;
+    stamp->update = update;
+    for (uint32_t w = 0; w < 3; w++)
+        stamp->was[w] = mem_read32(ctx, block + 0x38 + 4 * w);
+    uint32_t alpha = mem_read8(ctx, block + 0x38), flash = mem_read8(ctx, block + 0x39);
+    if (state == 1)
+        alpha = alpha + 0x15 < 0xFF ? alpha + 0x15 : 0xFF;
+    mem_write8(ctx, block + 0x38, (uint8_t)alpha);
+    mem_write8(ctx, block + 0x39, (uint8_t)(flash ? flash + 0x19 : 0)); /* the draw takes 0x33 off it */
+    mem_write8(ctx, block + 0x3A, state ? 4 : 5);
+    mem_write16(ctx, block + 0x3C, 0);
+    static const float half[] = {0.0f, -0.1f, 0.05f, -0.05f, 0.0f};
+    pace_writef(ctx, block + 0x40, pace_readf(ctx, block + 0x40) + half[state]);
+    for (uint32_t w = 0; w < 3; w++)
+        stamp->left[w] = mem_read32(ctx, block + 0x38 + 4 * w);
+    TAIL_CALL(RECOMP_ORIGINAL(0x004455AC));
+}
