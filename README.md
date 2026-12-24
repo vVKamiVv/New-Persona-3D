@@ -1,9 +1,15 @@
 # Persona Q and Persona Q2 for PC
 
-**True 60 FPS progress (approximate).** The game itself updates 60 times a second, at its normal
-speed. No made-up in-between pictures (frame interpolation) are used. The option is there for Persona Q, but there is no
-download yet: you have to [build the game yourself](#building). It is off by default, so the game runs at 30 FPS as on
-the 3DS until you [turn it on](#turning-on-60-fps). Persona Q2 has no 60 FPS yet.
+**True 60 FPS progress (approximate).** Both games have an option for 60 FPS at their normal speed. There is no download
+yet: you have to [build the game yourself](#building). The option is off by default, so a game runs at 30 FPS as on the
+3DS until you [turn it on](#turning-on-60-fps).
+
+- **Persona Q:** the game itself updates 60 times a second.
+- **Persona Q2:** only walking in labyrinths runs at 60 so far. The game itself still updates 30 times a second there.
+  Between two updates, its own code moves the camera, the party and the map halfway to their next place and draws them
+  once more.
+
+Neither game uses frame interpolation, which makes up a picture between two finished ones without the game's own code.
 
 ```mermaid
 xychart-beta
@@ -13,8 +19,19 @@ xychart-beta
     bar [95, 95, 87, 85, 85, 90]
 ```
 
+```mermaid
+xychart-beta
+    title "Persona Q2 at 60 FPS (% done, approx.)"
+    x-axis ["Labyrinth walking", "Doors and stairs", "Battles", "Story scenes", "Town and menus", "60 FPS option"]
+    y-axis "% done" 0 --> 100
+    bar [95, 0, 0, 0, 0, 90]
+```
+
+The first row of this table is about Persona Q2. All the other rows are about Persona Q.
+
 | Area | State |
 |---|---|
+| Persona Q2 (all areas) | Walking in a labyrinth runs at 60 at the right speed: steps, turns, looking around, the camera, moving parts of the map, FOEs (the strong enemies you can see in the labyrinth) and the characters' motions. In the tested section, 1,389 of 1,390 refreshes (a refresh is 1/60 of a second) show a new picture with the option on, and 695 with it off. Everything else still runs at 30 FPS as on the 3DS: doors and stairs, bumping into walls, text windows, screen effects, story scenes, menus, town and battles. The game goes to 30 there by itself, and back to 60 when you walk on. The game reads the buttons and works out what happens 30 times a second, as in the original; the extra pictures at 60 only show the movement in between. 19 recorded sections of play and 12 random walks were compared at 30 and 60: the speed and what happens in the game are the same. The sound was compared in four of the sections and is identical. One small difference is known: at 60, a moving decoration that has just come into view can be one step ahead in its motion. This changes only how it looks. Not tested yet: playing in the game's window (all tests ran in a test program without one) |
 | Start screens | The screens between starting the game and the first story scene run at 60 with the timing they have at 30: the message about the SD card (the 3DS's memory card), the logos, the title, choosing whose story to play, name entry, difficulty and the disclaimer. In older builds with 60 FPS on, some or all of these screens run at double speed; [build the game again](#building) to fix that. Each screen lasts as long as at 30, apart from loading. Loading takes real time and ends sooner at 60, so the logos come about 15 refreshes sooner and the title up to about 20 (a refresh is 1/60 of a second). In the pictures compared, the screens look the same as at 30. Nearly every refresh shows a new picture while things move, and no flicker was found. Also tested at 60: a new game from starting the game to the first labyrinth, without a crash, and loading a save from the title. Not compared picture by picture: the logo and intro movies, which play by time |
 | Labyrinth walking | Runs at 60 at the right speed. In the tested section, the "A Check!" prompt and the encounter gauge (the danger orb at the bottom right of the top screen) keep the timing they have at 30, give or take a refresh (1/60 of a second): the prompt moves every refresh, and the gauge moves in 30 FPS steps. The floor's name, which slides in when you enter a floor, and the panel with the button hints keep that timing too. Both move every refresh, without flicker (checked in the recorded sessions). In older builds with 60 FPS on, both go by twice as fast; [build the game again](#building) to fix that. The floating cards (the cards drifting in the air) keep their speed after a battle; which way they drift is random, so it can differ from 30. Floors that hurt the party do so once a step, at the same moment as at 30 (tested with a normal floor changed to a hurting one, not yet on a real one) |
 | Doors and stairs | Runs at 60 with the timing it has at 30, within 2 refreshes (a refresh is 1/60 of a second; measured on one door): the wait, the walk through and the screen fade move every refresh |
@@ -50,8 +67,10 @@ game files, keys or code generated from the game here: the code is generated on 
 
 ## Building
 
-You need Windows, Git, Rust 1.95 or newer and LLVM (`clang` and `llvm-ar`). Type these commands in PowerShell. They
-build Persona Q with the 60 FPS option, and the last one starts the game:
+You need Windows, Git, Rust 1.95 or newer and LLVM (`clang` and `llvm-ar`). In LLVM's installer, choose to add LLVM to
+the system PATH, or the commands below won't find it. Type these commands in PowerShell. They build Persona Q with the
+60 FPS option, and the last one starts the game. Where they say `<your game>.3ds`, type the full path of your game file,
+for example `D:\Games\My game.3ds`.
 
 ```powershell
 git clone --recurse-submodules https://github.com/vVKamiVv/New-Persona-3D
@@ -62,27 +81,38 @@ cd ..\..\build\personaq; cargo build --release
 .\target\release\personaq.exe "<your game>.3ds"
 ```
 
-The `port` command turns your copy of the game into code for your PC. For Persona Q it took about 2 and a half minutes
-on the test PC; allow up to 10 minutes. Don't share what these commands make: it is built from your copy of the game.
+For **Persona Q2**, type the first three lines above, then these instead of the last three:
 
-- **`--overrides`** adds this project's timing code, which 60 FPS needs. It is only for the US version of Persona Q.
-- **For Persona Q2**, leave out `--overrides ..\..\overrides\persona-q` and write `personaq2` wherever the commands say
-  `personaq`.
-- **If you already built Persona Q**, build it again to get the newest 60 FPS changes. A build you made earlier does not
-  update itself. Open PowerShell in the folder that holds `New-Persona-3D`. Run
-  `git -C New-Persona-3D pull --recurse-submodules` instead of the `git clone` line, then the other commands as above.
+```powershell
+.\target\release\3dsrecomp.exe port "<your game>.3ds" ..\..\build\personaq2 --name personaq2 --zakuro ..\zakuro --overrides ..\..\overrides\persona-q2
+cd ..\..\build\personaq2; cargo build --release
+.\target\release\personaq2.exe "<your game>.3ds"
+```
+
+The `port` command turns your copy of the game into code for your PC. For Persona Q it took about 2 and a half minutes
+on the test PC; allow up to 10 minutes. For Persona Q2, `port` and the `cargo build` after it took about 4 minutes
+together. Don't share what these commands make: it is built from your copy of the game.
+
+- **`--overrides`** adds this project's timing code, which 60 FPS needs. Each game has its own folder, only for its US
+  version: `persona-q` for Persona Q and `persona-q2` for Persona Q2. Don't use one game's folder for the other game.
+- **If you already built one of the games**, build it again to get the newest 60 FPS changes. A build you made earlier
+  does not update itself, and an earlier build of Persona Q2 has no 60 FPS at all. Open PowerShell in the folder that
+  holds `New-Persona-3D`. Run `git -C New-Persona-3D pull --recurse-submodules` instead of the `git clone` line, then the
+  other commands as above.
 
 ### Turning on 60 FPS
 
-1. Start Persona Q and press Esc. A menu opens over the game.
+1. Start Persona Q or Persona Q2 and press Esc. A menu opens over the game.
 2. Click **Cheats**.
 3. Under **Enhancements**, tick **60 FPS**. It takes effect at once.
 4. Press Esc again to go back to the game.
 
-You do this once: the choice is saved for the next time you play. Untick the box to go back to 30 FPS. Some parts of the
-game stay at 30 FPS for now; the table at the top lists them.
+You do this once for each game: the choice is saved for the next time you play. Untick the box to go back to 30 FPS. Some
+parts of Persona Q stay at 30 FPS for now; the table at the top lists them. In Persona Q2, everything except walking in
+labyrinths stays at 30 FPS for now.
 
 - If the game was built without `--overrides`, ticking the box does nothing.
+- If Persona Q2 has no **60 FPS** box, it was probably built before the option was added. [Build it again](#building).
 - The FPS counter shows 60 with the option on or off, because it counts screen refreshes, not the game's own updates.
 - "Frame interpolation" in the settings is something else: it draws made-up in-between pictures. You don't need it for
   60 FPS.
