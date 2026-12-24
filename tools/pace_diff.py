@@ -4,10 +4,10 @@
     python -I tools/pace_diff.py --check
 
 Loads <step>'s state of a play_step.py session twice, once as the game runs (an update every other refresh) and once
-with an update every refresh (Persona Q's 60 FPS option, or Zakuro's ZAKURO_DOUBLE_VBLANK for a game without overrides
-for 60), presses <input> (ZAKURO_INPUT, frames relative to the
-step's end; press at 0 so both runs start together) in both, and dumps the memory the game uses every 2 refreshes
-(--every N: every N, for long runs; each dump is ~19 MiB).
+with an update every refresh (Persona Q's 60 FPS option, or Zakuro's ZAKURO_DOUBLE_VBLANK for Persona Q2, most of which
+its option leaves at 30), presses <input> (ZAKURO_INPUT, frames relative to the step's end; press at 0 so both runs
+start together) in both, and dumps the memory the game uses every 2 refreshes (--every N: every N, for long runs; each
+dump is ~19 MiB).
 
 Both runs start from the same moment, so a value the game keeps by frames goes through at 60 what it goes through at
 30 in half the time: its value at 60 at time t is its value at 30 at 2t. That covers counters, animations and moves
