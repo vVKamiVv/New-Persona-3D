@@ -133,8 +133,8 @@ RECOMP_OVERRIDE(0x00104038) {
     TAIL_CALL(RECOMP_ORIGINAL(0x00104038));
 }
 
-/* Waits counted in updates between one part of the game and the next: 5 before a sequence that ended (the logos, the
-   title, ...) is freed (task "sequence observer", 0x0010A7E0), and 6 before a labyrinth is made (task "dungeon
+/* Waits counted in updates between one part of the game and the next: 5 or 10 before the next sequence (the logos, the
+   title, ...) starts (task "sequence observer", 0x0010A7E0), and 6 before a labyrinth is made (task "dungeon
    create", 0x0044E540). They sit out the updates a 30 Hz game doesn't have. */
 RECOMP_OVERRIDE(0x0010A7E0) {
     if (pace_extra(ctx))

@@ -5,7 +5,7 @@
    its flags at +0x18, which 0x0032B744 tests) runs its behaviour, then counts +0x39 (a signed byte) up to 40, and
    +0x40 when its flags have 0x10, a move: one behaviour (0x0024B168) turns the object over the first 4 counts and
    slides it a tile over the next ones, its pose worked out from the count each update; at a count of exactly 4,
-   unless the flags have 0x20, it starts the slide (a motion and more).
+   unless the flags have 0x20, it starts the motion of the slide.
    At 60 Hz the extra updates take one off both counts first, so the game's +1 leaves them as they were and every
    check on them keeps its 30 Hz timing; the eases below place the object half a count on. That would show the
    behaviour a count of 4 twice, so on the extra update just after (count 5) the object sits the update out

@@ -121,8 +121,8 @@ RECOMP_OVERRIDE(0x00102368) {
     ONLY_OWN(0x00102368);
 }
 
-/* The rest of an update around the tasks: buttons, touch, resources being loaded, timed callbacks (0 for those of an
-   update), and the sequence manager's three calls. */
+/* The rest of an update around the tasks: buttons and touch, the list of touches, resources being loaded, a set of
+   objects that each have a function called once an update, and the sequence manager's three calls. */
 RECOMP_OVERRIDE(0x00102E08) { ONLY_OWN(0x00102E08); }
 RECOMP_OVERRIDE(0x001024E8) { ONLY_OWN(0x001024E8); }
 RECOMP_OVERRIDE(0x00101994) { ONLY_OWN(0x00101994); }
@@ -166,7 +166,7 @@ RECOMP_OVERRIDE(0x00102160) {
     TAIL_CALL(RECOMP_ORIGINAL(0x00102160));
 }
 
-/* the tasks being freed, counted down after the loop */
+/* The memory of freed tasks, counted down after the loop. */
 RECOMP_OVERRIDE(0x00102F24) { ONLY_OWN(0x00102F24); }
 
 /* Queues a draw. The last update's are all still there in an extra one. */

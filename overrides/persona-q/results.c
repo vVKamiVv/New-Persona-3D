@@ -1,7 +1,7 @@
 /* The results screen after a battle at 60 Hz.
 
    Its tasks count everything in updates: BTL_RESULT_PROCESS (0x001BE05C, block [task + 0x38], phase +0) runs the
-   screen and takes the presses, result_bg (0x001A98EC, block [0x001A9A28]) the background, result_spr (0x001AF1B0)
+   screen and takes the presses, result_bg (0x001A98EC, block [0x004FC370]) the background, result_spr (0x001AF1B0)
    and result_voice (0x001C37A8) wait for loads and pick the voice, and a rslt_gauge per member (0x001C33F4, block
    [task + 0x38]) fills the EXP bars. Most also queue their draws, which read the blocks when the frame is drawn.
 

@@ -10,7 +10,7 @@
    Bit 2 of +0x47 sends it to 0x002EA150 instead.
 
    The update callbacks count their own time in updates too (0x003D49C8 counts +0x10 down, 0x0020AA18 +4), and
-   they only order the action: motions play by real time, and effects are paced elsewhere. So on the updates a
+   they only order the action: motions (timer.c) and effects (effects.c) are paced elsewhere. So on the updates a
    30 Hz game doesn't have, a running timeline is left out, returning +0x98 as a held one does.
 
    Callbacks that also draw every update would flicker then (extra_update below). Their timelines run on those
@@ -213,8 +213,8 @@ RECOMP_OVERRIDE(0x002FFB54) {
 /* 0x001B3240 fades battle models (from the battle's task 0x001A5D6C, after the state machine and the timelines):
    a list from [[0x004FA228] + 0x80] by +0x1C, each with flags +0 (0x100 fade out, 0x80 fade in, 0x40 off), a
    step +2 taken from or added to the colour's alpha +4 (top byte) each update, an age +8, and a model +0xC it gives
-   the colour to (0x001BDB34, which also plays and draws the model's effects through 0x0030C570). Command
-   timelines wait for these (0x003F1010 ends when its item's alpha is up), so they must step at the 30 Hz pace,
+   the colour to (0x001BDB34, which also draws the model's effects through 0x002F90D4; 0x001BD874 plays them). Command
+   timelines wait for these (0x003F1010 ends when its item's alpha is 0), so they must step at the 30 Hz pace,
    but the list must run every update or those effects flicker. On the updates a 30 Hz game doesn't have, each
    fading item moves half its step (when even that would finish it, its fade flags are off for that update and it
    stays), and on the next update its flags, step, alpha and age are put back before anything reads them (at the
