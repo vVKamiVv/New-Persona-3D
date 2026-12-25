@@ -2,7 +2,7 @@
 #include "pace.h"
 
 /* Draws a marker (the block at [r1 + 0x38]) that, in states 2 to 4 (its first byte), counts updates at +0x3C and
-   flips the byte at +0x28 after 15, a blink. At 60 Hz the extra updates take one off the count first, so the
+   flips the byte at +0x28 every 16th, a blink. At 60 Hz the extra updates take one off the count first, so the
    game's own +1 leaves it where it was (0 goes to 0xFFFFFFFF, which +1 makes 0 again). Taking it back after the
    call would not do: the drawing hands over to the host often enough that code after a guest call is skipped.
    Only a count of 15 or less is taken from, so if the game skips the count (it does when 0x002CCE54 says so) it
@@ -45,7 +45,7 @@ RECOMP_OVERRIDE(0x0044D1F4) {
 /* A screen fade (task "fadeCalc", block [r0 + 0x38]): state +4 is 1 (start out), 2 (count +0x10 up by one an update
    to the length +0xC, then 3, held), 4 (start in) or 5 (count down to below 0, then 0, off); the on flag +0x14 is set
    while it runs. Every update ends by queueing its draw (0x00115D40, from 0x00110768), which reads the block when the
-   frame is drawn and shades by count / length (type +8 picks the look).
+   frame is drawn and goes by count / length (type +8 picks the look: 1 shades, the others move a shape).
    On the updates a 30 Hz game doesn't have the count and state stay, and the fade draws half a step on: count and
    length are doubled, plus or minus one, and put back at its next run, unless the game changed them since. The
    wipes (types 4 and 5, 0x00136EF0 and 0x00134DA0) don't draw a doubled count as half a step on (it showed another
@@ -194,7 +194,7 @@ RECOMP_OVERRIDE(0x0036D5A8) {
     RETURN_TO(ctx->r[14]);
 }
 
-/* The name of a labyrinth's floor (the block in r1, task "shdDungeonTitleCal"): shown while bit 0 of its flags +0 is
+/* The name of a labyrinth's floor (the block in r1, task "shdDungeonTitleCall"): shown while bit 0 of its flags +0 is
    set, each draw takes a step by the count +0x10 and adds one to it. It fades and slides in over 15 (x, +0x14, by 6),
    stays to 0x40, where it may be held (bit 3), then fades and slides out to 0x50, its strip moving off from 0x4B. At 60
    it went by in 64 refreshes against 126. On the updates a 30 Hz game doesn't have it is drawn half a step back from

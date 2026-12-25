@@ -185,7 +185,7 @@ static void keep_list(Context *ctx, uint32_t block, uint32_t size, uint32_t entr
 }
 
 /* the menus' tasks' own blocks: a draw may be given none and work on its task's (0x001AC530, the labyrinth menu's), or
-   draw another task's (cmpMiscPlayerPanel, the party member shown beside a list, which queues nothing itself) */
+   draw another task's (cmpMiscPlayerPanelDraw, the party member shown beside a list, which queues nothing itself) */
 static void keep_tasks(Context *ctx) {
     uint32_t task = mem_read32(ctx, TASKS + 0x18);
     for (int count = 0; task && count < 1024; count++, task = mem_read32(ctx, task + 0x3C)) {

@@ -11,6 +11,13 @@
 !.recomp-2.json
 !tools/**
 !overrides/**
+!/research/engine.md
+!/research/labyrinth.md
+!/research/battle.md
+!/research/events.md
+!/research/menus.md
+!/research/persona-q2.md
+!/research/sixty-fps.md
 !.github/**
 
 # never, even inside allowed folders
@@ -24,4 +31,4 @@
 *.wav
 build/
 __pycache__/
-research/
+research/*/

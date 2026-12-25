@@ -8,9 +8,10 @@
    the game uses leave at 1. The direction comes from a table of signed bytes at 0x004FF96C, 18 per facing (the byte
    the word at 0x00501010 points to) and 3 per heading (+0x3B0): x, then z.
    At 60 Hz every update is half of one: half the amount, and the count runs to twice the updates. The count is not
-   held to 30 Hz values like others here: 0x001B2738 and 0x001D8770 act once when it is exactly 1 (the step that
-   sets the labyrinth's objects moving), and a held count would be 1 for two updates. A damage floor hurts the party
-   when it is exactly the byte HURTS_AT (0x001D8914), so that is in the count's units too. Nothing reads it as a range.
+   held to 30 Hz values like others here: 0x001B2738 (sets the labyrinth's objects moving) and 0x001D8770
+   (the sound of the step) act once when it is exactly 1, and a held count would be 1 for two updates. A damage
+   floor hurts the party when it is exactly the byte HURTS_AT (0x001D8914), so that is in the count's units too.
+   Nothing reads it as a range.
    HALVES says which of the two the count is in, for when 60 FPS is turned on or off, or a state saved at the other
    rate is loaded, in the middle of a step. */
 #define HALVES 0x0065BFF8 /* unused by the game, like the option's word after it (frame.c) */
@@ -59,7 +60,7 @@ RECOMP_OVERRIDE(0x001BA7F0) {
 }
 
 /* A turn of the party (r0, the walker). In state 0 (+0x3BC) each update counts at +0x3C0 and sets the facing
-   angle (+0x32C, whole degrees) eased from +0x330 to +0x334 over 9 updates; state 1 waits 4 updates, then starts
+   angle (+0x32C, whole degrees) eased from +0x330 to +0x334 over 9 updates; state 1 takes one update, then starts
    the second half of a U-turn or ends the turn. The game's first call (0x00305770) only works out an address it
    does not use.
    At 60 Hz the extra updates leave the count and state alone and set the angle half an update on, so the turn
@@ -90,8 +91,9 @@ RECOMP_OVERRIDE(0x001D78B4) {
 }
 
 /* Going through a door: the walker's mode (byte +4, set by 0x00305188, which zeroes +8..+0x10) is 7, whose update
-   0x001B180C (table 0x004FF7D0, run from 0x0044BEC8) counts updates at +0x10 and, at its end, sets the party's state
-   to 6 (0x00363564). It counts in updates, so on the updates a 30 Hz game doesn't have it sits out. */
+   0x001B180C (table 0x004FF7D0, run from 0x0044BEC8) counts updates at +0x10, then fades the screen out, sets the
+   party's state to 6 once it is dark (0x00363564) and ends when the screen has faded back in. It counts in updates, so
+   on the updates a 30 Hz game doesn't have it sits out. */
 RECOMP_OVERRIDE(0x001B180C) {
     if (pace_extra(ctx)) {
         ctx->r[0] = 0;

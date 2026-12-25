@@ -587,7 +587,7 @@ RECOMP_OVERRIDE(0x0021AAE4) {
     TAIL_CALL(RECOMP_ORIGINAL(0x0021AAE4));
 }
 
-/* Freeing a labyrinth's parts as an event starts (task "dungeon parts free", 0x002360F8): a part a step, its step
+/* Freeing a labyrinth's parts as an event starts (task "dungeon parts free proc", 0x002360F8): a part a step, its step
    (+0 of [r0 + 0x38]) counting up an update at a time; the event's scene opens when it is done (12 refreshes early
    at 60 without this). It draws nothing: on the updates a 30 Hz game doesn't have it sits out. */
 RECOMP_OVERRIDE(0x002360F8) {
