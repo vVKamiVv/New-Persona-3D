@@ -156,8 +156,10 @@ Not at 60 yet, or moving in 30 Hz steps with the right timing:
 - the four update callbacks of command timelines that draw and were not seen running ([battle.md](battle.md), section
   3). They sit out the extra updates, so what they draw may flicker (code).
 
-Small differences from 30 that remain:
+Differences from 30 that remain:
 
+- The mouths of speaking characters move twice as fast ([events.md](events.md), section 4). This is a fault that no
+  override paces yet.
 - Loads can end a little sooner or later, so a scene can start a few refreshes off.
 - As `gsManager` ends after an event in a labyrinth, one update is held at 30. This shifts the 30 Hz updates by one
   refresh.

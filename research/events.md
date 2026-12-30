@@ -143,6 +143,9 @@ ends the message on the last page.
 and no character is loading (`0x002B76D0`). The same goes for every layout with bit 0 of its flags set. Banners, help
 pages and system windows do not have that bit.
 
+**Mouths.** The draw of a speech bubble also moves the speaker's mouth: `0x00449FE0` calls `0x00271FB8`, which steps a
+count at `+0x38` of the character's entry. The count goes by draws, so at 60 the mouth moves twice as fast (seen).
+
 **A choice** takes no button for its first 6 updates (`0x00131ED8`, count `+0x5C`).
 
 Letters and lines take their memory from a pool that hands out the slot given back last first (`0x0017CD6C`), so a new
