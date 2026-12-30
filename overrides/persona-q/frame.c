@@ -8,11 +8,11 @@
    (they end at 0x0065B7A8), which nothing in the game uses. It is read at the end of each update, so 60 FPS can be
    turned on and off as the game runs.
 
-   Battles and scene changes count waits, motions, camera moves and their menus in updates all through their tasks,
-   and those tasks also draw, so they can't sit out updates. Until each of those is paced, they keep two refreshes an
-   update, and the other overrides act as at 30 Hz meanwhile (pace_hold). Walking and turning in a labyrinth, doors
-   and stairs (walk.c), story events (events.c), the start screens and menus (menus.c), and battles (battle.c) with the
-   swirl before them (swirl.c) and their results screen (results.c) update every refresh. */
+   Walking and turning in a labyrinth, doors and stairs (walk.c), story events (events.c), the start screens, the town's
+   screens and the menus (menus.c), and battles (battle.c) with the swirl before them (swirl.c) and their results screen
+   (results.c) update every refresh. What isn't paced yet keeps two refreshes an update, and the other overrides act as
+   at 30 Hz meanwhile (pace_hold): leaving a labyrinth, scene changes outside a story event, and the party busy with
+   anything but walking, doors and stairs (held_scene). */
 #include <stdlib.h>
 #include "pace.h"
 

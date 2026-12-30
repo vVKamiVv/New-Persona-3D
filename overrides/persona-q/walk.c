@@ -90,10 +90,10 @@ RECOMP_OVERRIDE(0x001D78B4) {
     TAIL_CALL(RECOMP_ORIGINAL(0x001D78B4));
 }
 
-/* Going through a door: the walker's mode (byte +4, set by 0x00305188, which zeroes +8..+0x10) is 7, whose update
-   0x001B180C (table 0x004FF7D0, run from 0x0044BEC8) counts updates at +0x10, then fades the screen out, sets the
-   party's state to 6 once it is dark (0x00363564) and ends when the screen has faded back in. It counts in updates, so
-   on the updates a 30 Hz game doesn't have it sits out. */
+/* Going through a door or down stairs: the walker's mode (byte +4, set by 0x00305188, which zeroes +8..+0x10) is 7,
+   whose update 0x001B180C (table 0x004FF7D0, run from 0x0044BEC8) counts updates at +0x10, then fades the screen out,
+   sets the party's state to 6 once it is dark (0x00363564) and ends when the screen has faded back in. It counts in
+   updates, so on the updates a 30 Hz game doesn't have it sits out. */
 RECOMP_OVERRIDE(0x001B180C) {
     if (pace_extra(ctx)) {
         ctx->r[0] = 0;

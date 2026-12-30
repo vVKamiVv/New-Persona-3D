@@ -119,7 +119,8 @@ static void put_back(Context *ctx, uint32_t block, uint32_t callback, uint32_t u
 
 /* Callbacks that draw every update (the draw is queued from the callback, so left out it would flicker). On an
    update a 30 Hz game doesn't have each is set up to draw the in-between and keep its counts; 0 leaves it out
-   (it draws nothing on that update at 30 Hz either).
+   (it draws nothing on that update at 30 Hz either). Known left: 0x0025EB08, 0x0034D86C, 0x003F02A4 and 0x00429990
+   draw too, but are left out like those that don't, so what they draw may flicker (not seen running).
    0x003D4200  the enemies' marker while a target is picked: brightness pulses by an angle +0x20, 12 degrees an
                update (states +0x1C 0-3). The extra update moves it 6. Known left: with bits 0x40/0x100/0x200/0x400
                of +0x18 it also pulses sub-icons (0x00382D9C, 0x0029B964, 0x003EAE54) every update.
@@ -199,9 +200,9 @@ RECOMP_OVERRIDE(0x001E6A04) {
    until one says the script is over (0, gives back 2) or waits (2: adds one to the instruction's frames +0xF0 and
    the script's +0xEC, gives back 1). Waits count updates or test things paced elsewhere, and a wait that ends on
    an update a 30 Hz game doesn't have would start what follows early (a battle ran 9 refreshes early by its end,
-   3 with this), so on those updates the script sits out and says it waits. Battle and field scripts; events are
-   held at 30 Hz (frame.c). A script instruction that tested a button press itself would miss one made on those
-   updates (not checked: the Rush battle and walking take no presses from scripts). */
+   3 with this), so on those updates the script sits out and says it waits. Battles, story events and labyrinths all
+   run their scripts through it. In a battle or an event the buttons are read on the same updates (0x001037B8 below). A
+   labyrinth's script outside an event that tested a press itself would miss one made on the others (not checked). */
 RECOMP_OVERRIDE(0x002FFB54) {
     if (pace_extra(ctx)) {
         ctx->r[0] = 1;

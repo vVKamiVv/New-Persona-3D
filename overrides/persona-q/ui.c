@@ -152,8 +152,10 @@ RECOMP_OVERRIDE(0x001C5C7C) {
     return pace_jump(ctx, 0x0032BCD0);
 }
 
-/* The prompt's draw plays two sounds (0x0033CCB4 from 0x002465C0 and 0x002465D0) when it sees it going after A at a
-   count of 3: on the update after that step the count is the same, so the draw then would play them again */
+/* Going after A, at a count of 3, the prompt lights up: its draw picks another way of mixing colours (0x0033CCB4 from
+   0x002465D0) and the usual one again after it (from 0x002465C0). On the update after that step the count is the same,
+   and this leaves both out, so it is lit for one refresh, against two at 30. Known fault: 0x0033CCB4 was taken for a
+   sound that would start twice; without this override the light should last as long as at 30 (not tested). */
 RECOMP_OVERRIDE(0x0033CCB4) {
     if ((ctx->r[14] == 0x002465C4 || ctx->r[14] == 0x002465D4) && fade_update(ctx) == prompt_update + 1 &&
         prompt_state == 3 && prompt_grows)

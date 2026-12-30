@@ -1,4 +1,4 @@
-/* Story events and messages at the 30 Hz pace. */
+/* Story events and messages at 60 Hz, with the timing they have at 30. */
 #include "pace.h"
 
 /* push the registers a function's prologue pushes (lowest register first), as push {...} does */

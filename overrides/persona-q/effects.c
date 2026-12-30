@@ -114,8 +114,8 @@ static uint32_t job_size(uint32_t function) {
     case 0x00424B44: return 8;    /* a system message box closing: draws step [data], then counts it to 5 */
     case 0x00444B08:              /* counts +4 to 14, draws by it (0x0028D61C) */
     case 0x00447C08: return 0x10; /* the same */
-    case 0x003E67A4:              /* a speaker's box closing: counts +0x10, draws by it (0x002C168C, 0x002C1698) */
-    case 0x003CD338: return 0x14; /* the same (0x002C168C, 0x002C15B0); both end at 3, telling the box (0x0041A7A0) */
+    case 0x003E67A4:              /* a help page closing: counts +0x10, draws by it (0x002C168C, 0x002C1698) */
+    case 0x003CD338: return 0x14; /* the same (0x002C168C, 0x002C15B0); both end at 3, telling its task (0x0041A7A0) */
     case 0x003CD0EC: return 0x18; /* in battles: counts +0x14 to 3, white quads by it (0x0032EFE4, 0x002C39F4) */
     case 0x00424ED8: return 0x20; /* a choice taken: counts +0x14 to 14, draws by it (0x0028D61C) */
     case 0x00448E50:              /* a press on a system message: counts +0x28 to 5, draws by it (0x004467BC) */

@@ -23,7 +23,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 BOOT = ROOT / "external/zakuro/target/release/examples/boot.exe"
 RECOMPILED = ROOT / "build"
-# fixed clock so runs repeat: 2023-08-01 in millis since 1900
+# fixed clock so runs repeat: 2023-08-02 21:20 in millis since 1900
 CLOCK = "3900000000000"
 # which saved states to keep, every so many steps
 KEEP = 25

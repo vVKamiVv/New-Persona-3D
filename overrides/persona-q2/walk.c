@@ -5,7 +5,7 @@
    at +0xAA8:
    1, a step (0x0045ACFC): the position goes the same amount on each of 16 updates (6 in the short step, 3 in the
    shortest) from +0xABC to +0xAC8, the last one half of it, onto the target.
-   2, a turn (0x00458E8C): the angle eases from +0xA14 to +0xA18 over 9 updates, in whole degrees.
+   2, a turn (0x00458E80): the angle eases from +0xA14 to +0xA18 over 9 updates, in whole degrees.
    Half an update on is half of what the next update will move. (In the middle of a turn around, two turns in one, that
    goes from the angle of count 0 to that of count 2.) The flag 0x10000000 at +0x3E4 tells the camera it
    moved, as 0x00293244 does. */
